@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: ForeverBankTracker
+## Notes: Visual account-wide tracker for bank, bags, equipment, gold, and item tooltips (EN/DE).
+## Author: EuleZockt
+## Version: 2.4.0
+## SavedVariables: ForeverBankDB
+
+Locales.lua
+Core.lua
+UI.lua
+Minimap.lua

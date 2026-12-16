@@ -1,0 +1,452 @@
+local addonName, ns = ...
+local L = ns.L
+
+ns.ADDON_NAME = addonName
+ns.AUTHOR = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Author")
+    or (GetAddOnMetadata and GetAddOnMetadata(addonName, "Author"))
+    or "EuleZockt"
+ns.VERSION = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version")
+    or (GetAddOnMetadata and GetAddOnMetadata(addonName, "Version"))
+    or "2.4.0"
+ns.MINIMAP_ICON_PATH = "Interface\\AddOns\\" .. addonName .. "\\Textures\\MinimapIcon.tga"
+ns.FALLBACK_ICON_PATH = "Interface\\Icons\\INV_Misc_Bag_08"
+
+ForeverBankDB = ForeverBankDB or {}
+
+ns.state = {
+    isBankOpen = false,
+    selectedChar = nil,
+    viewMode = "BANK", -- "BANK", "BAGS", "EQUIP", "ALL"
+}
+
+ns.BANK_BAGS = { -1, 5, 6, 7, 8, 9, 10 }
+ns.PLAYER_BAGS = { 0, 1, 2, 3, 4 }
+
+ns.QUALITY_COLORS = {
+    [0] = { 0.62, 0.62, 0.62 },
+    [1] = { 0.90, 0.90, 0.90 },
+    [2] = { 0.12, 1.00, 0.00 },
+    [3] = { 0.00, 0.44, 0.87 },
+    [4] = { 0.64, 0.21, 0.93 },
+    [5] = { 1.00, 0.50, 0.00 },
+    [6] = { 0.90, 0.80, 0.50 },
+    [7] = { 0.00, 0.80, 1.00 },
+}
+
+-- Paperdoll-Layout: Links (1-8), Rechts (9-16), Unten (17-19)
+ns.PAPERDOLL_LEFT = {
+    { id = 1,  labelKey = "SLOT_HEAD",     icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Head" },
+    { id = 2,  labelKey = "SLOT_NECK",     icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Neck" },
+    { id = 3,  labelKey = "SLOT_SHOULDER", icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Shoulder" },
+    { id = 15, labelKey = "SLOT_BACK",     icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Chest" },
+    { id = 5,  labelKey = "SLOT_CHEST",    icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Chest" },
+    { id = 4,  labelKey = "SLOT_SHIRT",    icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Shirt" },
+    { id = 19, labelKey = "SLOT_TABARD",   icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Tabard" },
+    { id = 9,  labelKey = "SLOT_WRISTS",   icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Wrists" },
+}
+
+ns.PAPERDOLL_RIGHT = {
+    { id = 10, labelKey = "SLOT_HANDS",    icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Hands" },
+    { id = 6,  labelKey = "SLOT_WAIST",    icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Waist" },
+    { id = 7,  labelKey = "SLOT_LEGS",     icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Legs" },
+    { id = 8,  labelKey = "SLOT_FEET",     icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Feet" },
+    { id = 11, labelKey = "SLOT_FINGER1",  icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Finger" },
+    { id = 12, labelKey = "SLOT_FINGER2",  icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Finger" },
+    { id = 13, labelKey = "SLOT_TRINKET1", icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Trinket" },
+    { id = 14, labelKey = "SLOT_TRINKET2", icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Trinket" },
+}
+
+ns.PAPERDOLL_BOTTOM = {
+    { id = 16, labelKey = "SLOT_MAINHAND", icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-MainHand" },
+    { id = 17, labelKey = "SLOT_OFFHAND",  icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-SecondaryHand" },
+    { id = 18, labelKey = "SLOT_RANGED",   icon = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Ranged" },
+}
+
+ns.ALL_EQUIP_SLOTS = {}
+for _, s in ipairs(ns.PAPERDOLL_LEFT) do table.insert(ns.ALL_EQUIP_SLOTS, s) end
+for _, s in ipairs(ns.PAPERDOLL_RIGHT) do table.insert(ns.ALL_EQUIP_SLOTS, s) end
+for _, s in ipairs(ns.PAPERDOLL_BOTTOM) do table.insert(ns.ALL_EQUIP_SLOTS, s) end
+
+--------------------------------------------------------------------------------
+-- Datenbank- & Formatierungs-Helfer
+--------------------------------------------------------------------------------
+function ns.GetCharKey()
+    local name = UnitName("player")
+    local realm = GetRealmName()
+    return name .. " - " .. realm
+end
+
+function ns.EnsureCharEntry(charKey)
+    local _, classFile = UnitClass("player")
+    local level = UnitLevel("player")
+    if not ForeverBankDB[charKey] then
+        ForeverBankDB[charKey] = {
+            class = classFile,
+            level = level,
+            money = GetMoney() or 0,
+            lastUpdated = date("%d.%m.%Y %H:%M"),
+            bank = {},
+            bags = {},
+            equip = {},
+            equipBySlot = {},
+        }
+    else
+        if classFile then ForeverBankDB[charKey].class = classFile end
+        if level and level > 0 then ForeverBankDB[charKey].level = level end
+        ForeverBankDB[charKey].mail = nil
+        ForeverBankDB[charKey].mailUpdated = nil
+    end
+    local e = ForeverBankDB[charKey]
+    e.bank = e.bank or {}
+    e.bags = e.bags or {}
+    e.equip = e.equip or {}
+    e.equipBySlot = e.equipBySlot or {}
+    return e
+end
+
+function ns.ExtractItemID(link)
+    if not link then return nil end
+    if type(link) == "number" then return link end
+    local id = tostring(link):match("item:(%d+)")
+    return id and tonumber(id) or nil
+end
+
+function ns.FormatMoney(copper)
+    copper = math.floor(tonumber(copper) or 0)
+    local negative = copper < 0
+    if negative then copper = -copper end
+
+    local gold = math.floor(copper / 10000)
+    local silver = math.floor((copper % 10000) / 100)
+    local remCopper = copper % 100
+
+    local gColor = "|cffffd700"
+    local sColor = "|cffc7c7cf"
+    local cColor = "|cffeda55f"
+    local reset = "|r"
+
+    local parts = {}
+    if gold > 0 then
+        table.insert(parts, BreakUpLargeNumbers(gold) .. gColor .. "g" .. reset)
+    end
+    if silver > 0 or gold > 0 then
+        table.insert(parts, silver .. sColor .. "s" .. reset)
+    end
+    table.insert(parts, remCopper .. cColor .. "k" .. reset)
+
+    local str = table.concat(parts, " ")
+    return negative and ("-" .. str) or str
+end
+
+function ns.FormatMoneyCompact(copper)
+    copper = math.floor(tonumber(copper) or 0)
+    local gold = math.floor(copper / 10000)
+    local silver = math.floor((copper % 10000) / 100)
+    if gold > 0 then
+        return BreakUpLargeNumbers(gold) .. "|cffffd700g|r " .. silver .. "|cffc7c7cfs|r"
+    else
+        local remCopper = copper % 100
+        return silver .. "|cffc7c7cfs|r " .. remCopper .. "|cffeda55fk|r"
+    end
+end
+
+function ns.GetTotalAccountMoney()
+    local total = 0
+    for _, data in pairs(ForeverBankDB) do
+        if type(data) == "table" then
+            total = total + (tonumber(data.money) or 0)
+        end
+    end
+    return total
+end
+
+function ns.GetQualityFromLink(link, fallback)
+    if fallback ~= nil then return fallback end
+    if not link then return 1 end
+    local quality = C_Item.GetItemQualityByID(link)
+    if quality ~= nil then return quality end
+    if link:find("|cffff8000") then return 5
+    elseif link:find("|cffa335ee") then return 4
+    elseif link:find("|cff0070dd") then return 3
+    elseif link:find("|cff1eff00") then return 2
+    elseif link:find("|cff9d9d9d") then return 0
+    end
+    return 1
+end
+
+--------------------------------------------------------------------------------
+-- Scanner-Logik (Taschen, Bank, Ausrüstung, Gold)
+--------------------------------------------------------------------------------
+function ns.ScanContainers(bagIDs, sourceType)
+    local collected = {}
+    for _, bagID in ipairs(bagIDs) do
+        local numSlots = C_Container.GetContainerNumSlots(bagID)
+        if numSlots and numSlots > 0 then
+            for slot = 1, numSlots do
+                local info = C_Container.GetContainerItemInfo(bagID, slot)
+                if info and info.hyperlink then
+                    local itemID = info.itemID or ns.ExtractItemID(info.hyperlink)
+                    table.insert(collected, {
+                        itemID = itemID,
+                        link = info.hyperlink,
+                        icon = info.iconFileID,
+                        count = info.stackCount or 1,
+                        quality = info.quality or ns.GetQualityFromLink(info.hyperlink),
+                        name = C_Item.GetItemNameByID(info.hyperlink) or info.hyperlink,
+                        sourceType = sourceType
+                    })
+                end
+            end
+        end
+    end
+    return collected
+end
+
+function ns.ScanEquipment()
+    local charKey = ns.GetCharKey()
+    local entry = ns.EnsureCharEntry(charKey)
+    local equipped = {}
+    local bySlot = {}
+
+    for _, slotInfo in ipairs(ns.ALL_EQUIP_SLOTS) do
+        local link = GetInventoryItemLink("player", slotInfo.id)
+        if link then
+            local icon = GetInventoryItemTexture("player", slotInfo.id)
+            local count = GetInventoryItemCount("player", slotInfo.id) or 1
+            local quality = GetInventoryItemQuality("player", slotInfo.id) or ns.GetQualityFromLink(link)
+            local itemName = C_Item.GetItemNameByID(link) or link
+            local itemID = GetInventoryItemID("player", slotInfo.id) or ns.ExtractItemID(link)
+            local itemObj = {
+                itemID = itemID,
+                link = link,
+                icon = icon,
+                count = count > 1 and count or 1,
+                quality = quality,
+                name = itemName,
+                slotId = slotInfo.id,
+                slotLabelKey = slotInfo.labelKey,
+                sourceType = "EQUIP"
+            }
+            table.insert(equipped, itemObj)
+            bySlot[slotInfo.id] = itemObj
+        end
+    end
+
+    entry.equip = equipped
+    entry.equipBySlot = bySlot
+    entry.money = GetMoney() or 0
+    entry.lastUpdated = date("%d.%m.%Y %H:%M")
+end
+
+function ns.ScanPlayerBags()
+    local charKey = ns.GetCharKey()
+    local entry = ns.EnsureCharEntry(charKey)
+    entry.bags = ns.ScanContainers(ns.PLAYER_BAGS, "BAGS")
+    entry.money = GetMoney() or 0
+    entry.lastUpdated = date("%d.%m.%Y %H:%M")
+end
+
+function ns.ScanBank()
+    if not ns.state.isBankOpen then return end
+    local charKey = ns.GetCharKey()
+    local entry = ns.EnsureCharEntry(charKey)
+    entry.bank = ns.ScanContainers(ns.BANK_BAGS, "BANK")
+    entry.money = GetMoney() or 0
+    entry.lastUpdated = date("%d.%m.%Y %H:%M")
+end
+
+function ns.UpdateMoney()
+    local charKey = ns.GetCharKey()
+    local entry = ns.EnsureCharEntry(charKey)
+    entry.money = GetMoney() or 0
+end
+
+function ns.RefreshUIIfShown()
+    if ns.mainFrame and ns.mainFrame:IsShown() and ns.UpdateDisplay then
+        ns.UpdateDisplay()
+    end
+end
+
+--------------------------------------------------------------------------------
+-- Accountweite Item-Bestandsabfrage für Tooltips (über Item-ID)
+--------------------------------------------------------------------------------
+function ns.GetAccountItemCounts(targetItemID)
+    if not targetItemID then return {}, 0 end
+
+    local results = {}
+    local grandTotal = 0
+
+    local keys = {}
+    for k, v in pairs(ForeverBankDB) do
+        if type(v) == "table" then
+            table.insert(keys, k)
+        end
+    end
+    table.sort(keys)
+
+    for _, charKey in ipairs(keys) do
+        local data = ForeverBankDB[charKey]
+        local bankCount = 0
+        local bagCount = 0
+        local equipCount = 0
+
+        for _, item in ipairs(data.bank or {}) do
+            local id = item.itemID or ns.ExtractItemID(item.link)
+            if id == targetItemID then
+                bankCount = bankCount + (item.count or 1)
+            end
+        end
+
+        for _, item in ipairs(data.bags or {}) do
+            local id = item.itemID or ns.ExtractItemID(item.link)
+            if id == targetItemID then
+                bagCount = bagCount + (item.count or 1)
+            end
+        end
+
+        for _, item in ipairs(data.equip or {}) do
+            local id = item.itemID or ns.ExtractItemID(item.link)
+            if id == targetItemID then
+                equipCount = equipCount + (item.count or 1)
+            end
+        end
+
+        local charTotal = bankCount + bagCount + equipCount
+        if charTotal > 0 then
+            grandTotal = grandTotal + charTotal
+            table.insert(results, {
+                charKey = charKey,
+                shortName = charKey:match("^([^%-]+)") or charKey,
+                class = data.class,
+                bank = bankCount,
+                bags = bagCount,
+                equip = equipCount,
+                total = charTotal
+            })
+        end
+    end
+
+    return results, grandTotal
+end
+
+local function AppendAccountCountsToTooltip(tooltip, itemID)
+    if not tooltip or not itemID then return end
+    if tooltip._fbtLastItemID == itemID then return end
+
+    local results, grandTotal = ns.GetAccountItemCounts(itemID)
+    if grandTotal <= 0 or #results == 0 then return end
+
+    tooltip._fbtLastItemID = itemID
+    tooltip:AddLine(" ")
+    tooltip:AddLine("|cffffd100" .. L["TOOLTIP_HEADER"] .. ":|r")
+
+    for _, entry in ipairs(results) do
+        local color = RAID_CLASS_COLORS[entry.class] or { r = 0.85, g = 0.85, b = 0.85 }
+        local hex = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
+
+        local locParts = {}
+        if entry.bank > 0 then
+            table.insert(locParts, entry.bank .. " " .. L["TOOLTIP_LOC_BANK"])
+        end
+        if entry.bags > 0 then
+            table.insert(locParts, entry.bags .. " " .. L["TOOLTIP_LOC_BAGS"])
+        end
+        if entry.equip > 0 then
+            table.insert(locParts, entry.equip .. " " .. L["TOOLTIP_LOC_EQUIP"])
+        end
+
+        local leftText = "  " .. hex .. entry.shortName .. "|r"
+        local rightText = "|cffffffff" .. table.concat(locParts, ", ") .. "|r"
+        tooltip:AddDoubleLine(leftText, rightText)
+    end
+
+    if #results > 1 then
+        tooltip:AddDoubleLine(
+            "  |cffaaaaaa" .. L["TOOLTIP_TOTAL"] .. ":|r",
+            "|cffffd100" .. grandTotal .. "|r"
+        )
+    end
+
+    tooltip:Show()
+end
+
+local function HookItemTooltips()
+    local function ResetGuard(tt)
+        tt._fbtLastItemID = nil
+    end
+
+    GameTooltip:HookScript("OnTooltipCleared", ResetGuard)
+    if ItemRefTooltip then
+        ItemRefTooltip:HookScript("OnTooltipCleared", ResetGuard)
+    end
+
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+            if tooltip == GameTooltip or tooltip == ItemRefTooltip then
+                local itemID = data and data.id
+                if not itemID and tooltip.GetItem then
+                    local _, link = tooltip:GetItem()
+                    itemID = ns.ExtractItemID(link)
+                end
+                AppendAccountCountsToTooltip(tooltip, itemID)
+            end
+        end)
+    else
+        local function OnSetItem(tooltip)
+            local _, link = tooltip:GetItem()
+            local itemID = ns.ExtractItemID(link)
+            AppendAccountCountsToTooltip(tooltip, itemID)
+        end
+        GameTooltip:HookScript("OnTooltipSetItem", OnSetItem)
+        if ItemRefTooltip then
+            ItemRefTooltip:HookScript("OnTooltipSetItem", OnSetItem)
+        end
+    end
+end
+
+HookItemTooltips()
+
+--------------------------------------------------------------------------------
+-- Event-Handler (Code-Behind)
+--------------------------------------------------------------------------------
+local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("PLAYER_LOGIN")
+eventFrame:RegisterEvent("PLAYER_MONEY")
+eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+eventFrame:RegisterEvent("BANKFRAME_OPENED")
+eventFrame:RegisterEvent("BANKFRAME_CLOSED")
+eventFrame:RegisterEvent("BAG_UPDATE")
+
+eventFrame:SetScript("OnEvent", function(_, event, arg1)
+    if event == "PLAYER_LOGIN" then
+        ns.state.selectedChar = ns.GetCharKey()
+        ns.EnsureCharEntry(ns.state.selectedChar)
+        ns.ScanPlayerBags()
+        ns.ScanEquipment()
+        if ns.PositionMinimapButton then
+            ns.PositionMinimapButton()
+            C_Timer.After(0.5, ns.PositionMinimapButton)
+        end
+    elseif event == "PLAYER_MONEY" then
+        ns.UpdateMoney()
+        ns.RefreshUIIfShown()
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        ns.ScanEquipment()
+        ns.RefreshUIIfShown()
+    elseif event == "BANKFRAME_OPENED" then
+        ns.state.isBankOpen = true
+        ns.ScanBank()
+        ns.RefreshUIIfShown()
+    elseif event == "BANKFRAME_CLOSED" then
+        ns.state.isBankOpen = false
+    elseif event == "BAG_UPDATE" then
+        local bagID = arg1
+        if bagID and bagID >= 0 and bagID <= 4 then
+            ns.ScanPlayerBags()
+            ns.RefreshUIIfShown()
+        elseif ns.state.isBankOpen and bagID and (bagID == -1 or (bagID >= 5 and bagID <= 10)) then
+            ns.ScanBank()
+            ns.RefreshUIIfShown()
+        end
+    end
+end)
