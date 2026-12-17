@@ -238,12 +238,13 @@ local tabDefs = {
     { key = "BAGS",  labelKey = "TAB_BAGS" },
     { key = "EQUIP", labelKey = "TAB_EQUIP" },
     { key = "ALL",   labelKey = "TAB_ALL" },
+    { key = "ORGANIZER", labelKey = "TAB_ORGANIZER" },
 }
 
 local tabButtons = {}
 for i, def in ipairs(tabDefs) do
     local tab = CreateFrame("Button", nil, mainArea, "BackdropTemplate")
-    tab:SetSize(118, 28)
+    tab:SetSize(94, 28)
     if i == 1 then
         tab:SetPoint("TOPLEFT", 10, -8)
     else
@@ -257,10 +258,58 @@ for i, def in ipairs(tabDefs) do
     tabButtons[i] = tab
 end
 
+local organizerCategoryDefs = {
+    { key = "ALL", labelKey = "FILTER_CATEGORY_ALL", width = 50 },
+    { key = "MATERIALS", labelKey = "FILTER_CATEGORY_MATERIALS", width = 92 },
+    { key = "CONSUMABLES", labelKey = "FILTER_CATEGORY_CONSUMABLES", width = 96 },
+    { key = "OTHER", labelKey = "FILTER_CATEGORY_OTHER", width = 72 },
+}
+
+local duplicateFilterButton = CreateFrame("Button", nil, mainArea, "BackdropTemplate")
+duplicateFilterButton:SetSize(155, 24)
+duplicateFilterButton:SetPoint("TOPLEFT", 10, -38)
+ApplyBackdrop(duplicateFilterButton, 0.13, 0.14, 0.18, 0.95, 0.3, 0.3, 0.36, 0.9)
+duplicateFilterButton.label = duplicateFilterButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+duplicateFilterButton.label:SetPoint("CENTER")
+
+local organizerCategoryButtons = {}
+for i, def in ipairs(organizerCategoryDefs) do
+    local button = CreateFrame("Button", nil, mainArea, "BackdropTemplate")
+    button:SetSize(def.width, 24)
+    if i == 1 then
+        button:SetPoint("LEFT", duplicateFilterButton, "RIGHT", 4, 0)
+    else
+        button:SetPoint("LEFT", organizerCategoryButtons[i - 1], "RIGHT", 4, 0)
+    end
+    ApplyBackdrop(button, 0.13, 0.14, 0.18, 0.95, 0.3, 0.3, 0.36, 0.9)
+    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    button.label:SetPoint("CENTER")
+    button.label:SetText(L[def.labelKey])
+    button.categoryKey = def.key
+    organizerCategoryButtons[i] = button
+end
+
+local function UpdateOrganizerFilterButtons()
+    local statusKey = state.organizerDuplicatesOnly and "FILTER_ON" or "FILTER_OFF"
+    duplicateFilterButton.label:SetText(L["FILTER_DUPLICATES"] .. ": " .. L[statusKey])
+
+    for _, button in ipairs(organizerCategoryButtons) do
+        if button.categoryKey == state.organizerCategory then
+            button:SetBackdropColor(0.22, 0.24, 0.34, 1)
+            button:SetBackdropBorderColor(0.95, 0.78, 0.25, 1)
+            button.label:SetTextColor(1, 0.85, 0.15)
+        else
+            button:SetBackdropColor(0.12, 0.13, 0.17, 0.9)
+            button:SetBackdropBorderColor(0.28, 0.28, 0.34, 0.8)
+            button.label:SetTextColor(0.75, 0.75, 0.8)
+        end
+    end
+end
+
 local subHeader = CreateFrame("Frame", nil, mainArea, "BackdropTemplate")
 subHeader:SetHeight(26)
-subHeader:SetPoint("TOPLEFT", 10, -40)
-subHeader:SetPoint("TOPRIGHT", -10, -40)
+subHeader:SetPoint("TOPLEFT", 10, -66)
+subHeader:SetPoint("TOPRIGHT", -10, -66)
 ApplyBackdrop(subHeader, 0.11, 0.12, 0.15, 0.85, 0.22, 0.22, 0.26, 0.7)
 
 local subHeaderLeft = subHeader:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -562,7 +611,45 @@ function ns.UpdateDisplay()
         end
     end
 
-    RenderSidebar(query ~= "")
+    local isOrganizer = state.viewMode == "ORGANIZER"
+    duplicateFilterButton:SetShown(isOrganizer)
+    for _, button in ipairs(organizerCategoryButtons) do
+        button:SetShown(isOrganizer)
+    end
+    UpdateOrganizerFilterButtons()
+
+    RenderSidebar(query ~= "" or isOrganizer)
+
+    if isOrganizer then
+        local organizerItems = {}
+        local totalMatches = 0
+        for _, result in ipairs(ns.GetOrganizerItems()) do
+            local item = result.item
+            local itemName = (C_Item.GetItemNameByID(item.link) or item.name or item.link or ""):lower()
+            local categoryMatches = state.organizerCategory == "ALL"
+                or ns.GetItemCategory(item) == state.organizerCategory
+            local duplicateMatches = not state.organizerDuplicatesOnly or result.inventoryCount >= 2
+            if categoryMatches and duplicateMatches and (query == "" or itemName:find(query, 1, true)) then
+                totalMatches = totalMatches + 1
+                local locationLines = {}
+                for _, location in ipairs(result.locations) do
+                    local charName = location.charKey:match("^([^%-]+)") or location.charKey
+                    local source = location.inventoryType == "BANK" and L["SOURCE_BANK"] or L["SOURCE_BAGS"]
+                    table.insert(locationLines, string.format(L["ORGANIZER_LOCATION_FMT"], charName .. " – " .. source, location.count))
+                end
+                table.insert(organizerItems, {
+                    item = item,
+                    badge = string.format(L["ORGANIZER_INVENTORIES_FMT"], result.inventoryCount),
+                    extraLine = table.concat(locationLines, "\n"),
+                })
+            end
+        end
+
+        subHeaderLeft:SetText(L["TAB_ORGANIZER"])
+        subHeaderRight:SetText(string.format(L["ORGANIZER_ITEM_COUNT_FMT"], totalMatches))
+        RenderSlotGrid({ { title = nil, items = organizerItems } })
+        return
+    end
 
     if query ~= "" then
         local sections = {}
@@ -671,6 +758,18 @@ end
 for _, tab in ipairs(tabButtons) do
     tab:SetScript("OnClick", function(self)
         state.viewMode = self.modeKey
+        ns.UpdateDisplay()
+    end)
+end
+
+duplicateFilterButton:SetScript("OnClick", function()
+    state.organizerDuplicatesOnly = not state.organizerDuplicatesOnly
+    ns.UpdateDisplay()
+end)
+
+for _, button in ipairs(organizerCategoryButtons) do
+    button:SetScript("OnClick", function(self)
+        state.organizerCategory = self.categoryKey
         ns.UpdateDisplay()
     end)
 end

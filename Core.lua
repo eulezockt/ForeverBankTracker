@@ -16,7 +16,9 @@ ForeverBankDB = ForeverBankDB or {}
 ns.state = {
     isBankOpen = false,
     selectedChar = nil,
-    viewMode = "BANK", -- "BANK", "BAGS", "EQUIP", "ALL"
+    viewMode = "BANK", -- "BANK", "BAGS", "EQUIP", "ALL", "ORGANIZER"
+    organizerDuplicatesOnly = true,
+    organizerCategory = "ALL",
 }
 
 ns.BANK_BAGS = { -1, 5, 6, 7, 8, 9, 10 }
@@ -327,6 +329,96 @@ function ns.GetAccountItemCounts(targetItemID)
     end
 
     return results, grandTotal
+end
+
+function ns.GetItemCategory(item)
+    local itemID = tonumber(item.itemID) or ns.ExtractItemID(item.link)
+    if not itemID then return "OTHER" end
+
+    local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(itemID)
+    if classID == 0 then return "CONSUMABLES" end
+    if classID == 7 then return "MATERIALS" end
+    return "OTHER"
+end
+
+function ns.GetOrganizerItems()
+    local groupedItems = {}
+
+    local function AddInventoryItems(charKey, inventoryType, items)
+        for _, item in ipairs(items or {}) do
+            local itemID = tonumber(item.itemID) or ns.ExtractItemID(item.link)
+            if itemID then
+                local grouped = groupedItems[itemID]
+                if not grouped then
+                    grouped = {
+                        item = {
+                            itemID = itemID,
+                            link = item.link,
+                            icon = item.icon,
+                            quality = item.quality,
+                            name = item.name,
+                            count = 0,
+                        },
+                        locations = {},
+                        total = 0,
+                    }
+                    groupedItems[itemID] = grouped
+                end
+
+                local count = tonumber(item.count) or 1
+                local locationKey = charKey .. "\0" .. inventoryType
+                local location = grouped.locations[locationKey]
+                if not location then
+                    location = {
+                        charKey = charKey,
+                        inventoryType = inventoryType,
+                        count = 0,
+                    }
+                    grouped.locations[locationKey] = location
+                end
+                location.count = location.count + count
+                grouped.total = grouped.total + count
+            end
+        end
+    end
+
+    for charKey, data in pairs(ForeverBankDB) do
+        if type(data) == "table" then
+            AddInventoryItems(charKey, "BAGS", data.bags)
+            AddInventoryItems(charKey, "BANK", data.bank)
+        end
+    end
+
+    local results = {}
+    for _, grouped in pairs(groupedItems) do
+        local inventoryCount = 0
+        local locations = {}
+        for _, location in pairs(grouped.locations) do
+            inventoryCount = inventoryCount + 1
+            table.insert(locations, location)
+        end
+        table.sort(locations, function(a, b)
+            if a.charKey == b.charKey then
+                return a.inventoryType < b.inventoryType
+            end
+            return a.charKey < b.charKey
+        end)
+        grouped.item.count = grouped.total
+        grouped.inventoryCount = inventoryCount
+        grouped.locations = locations
+        table.insert(results, grouped)
+    end
+
+    table.sort(results, function(a, b)
+        local nameA = (a.item.name or ""):lower()
+        local nameB = (b.item.name or ""):lower()
+        if nameA == nameB then
+            return a.item.itemID < b.item.itemID
+        end
+        return nameA < nameB
+    end)
+
+    return results
 end
 
 local function AppendAccountCountsToTooltip(tooltip, itemID)
