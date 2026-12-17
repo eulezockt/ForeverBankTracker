@@ -1,0 +1,8 @@
+package-as: ForeverBankTracker
+
+externals:
+  # Leer lassen, falls keine externen Bibliotheken eingebunden werden
+
+ignore:
+  - README.md
+  - .github
