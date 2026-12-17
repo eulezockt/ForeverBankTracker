@@ -14,6 +14,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Inject tag version into TOC
+        shell: bash
+        run: |
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
+          CLEAN_VERSION="${TAG_NAME#v}"
+          CLEAN_VERSION="${CLEAN_VERSION%-forever}"
+          sed -i "s/^## Version:.*/## Version: ${CLEAN_VERSION}/" ForeverBankTracker.toc
+          echo "Updated TOC version:"
+          grep "^## Version:" ForeverBankTracker.toc
+
       - name: Package and upload to CurseForge
         uses: BigWigsMods/packager@v2
         env:
