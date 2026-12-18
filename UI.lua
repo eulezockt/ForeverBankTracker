@@ -19,12 +19,16 @@ local BACKDROP_SLOT = {
     insets = { left = 1, right = 1, top = 1, bottom = 1 }
 }
 
+local ruleMenu
+local ShowMailRuleMenu
+
 local function ApplyBackdrop(f, bgR, bgG, bgB, bgA, borderR, borderG, borderB, borderA)
     if not f.SetBackdrop then Mixin(f, BackdropTemplateMixin) end
     f:SetBackdrop(BACKDROP_DARK)
     f:SetBackdropColor(bgR or 0.07, bgG or 0.08, bgB or 0.11, bgA or 0.92)
     f:SetBackdropBorderColor(borderR or 0.35, borderG or 0.35, borderB or 0.42, borderA or 0.9)
 end
+ns.ApplyBackdrop = ApplyBackdrop
 
 local function SetSafeTexture(tex, primaryPath, fallbackPath)
     if not tex or not tex.SetTexture then return end
@@ -49,6 +53,96 @@ local function GetLocalizedItemSource(item, fallbackType)
     return item.source or L["SOURCE_BANK"]
 end
 
+local function CreateRuleMenu()
+    if ruleMenu then return ruleMenu end
+
+    ruleMenu = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    ruleMenu:SetFrameStrata("TOOLTIP")
+    ruleMenu:SetClampedToScreen(true)
+    ruleMenu:SetWidth(250)
+    ruleMenu:EnableMouse(true)
+    ApplyBackdrop(ruleMenu, 0.06, 0.07, 0.09, 0.98, 0.55, 0.45, 0.20, 1)
+
+    ruleMenu.title = ruleMenu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    ruleMenu.title:SetPoint("TOPLEFT", 10, -8)
+    ruleMenu.title:SetPoint("TOPRIGHT", -10, -8)
+    ruleMenu.title:SetJustifyH("LEFT")
+
+    ruleMenu.rows = {}
+    ruleMenu:Hide()
+    return ruleMenu
+end
+
+local function AddRuleMenuRow(menu, index, label, targetCharKey, itemID)
+    local row = menu.rows[index]
+    if not row then
+        row = CreateFrame("Button", nil, menu, "BackdropTemplate")
+        row:SetHeight(22)
+        ApplyBackdrop(row, 0.12, 0.13, 0.17, 0.95, 0.28, 0.28, 0.34, 0.8)
+        row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.label:SetPoint("LEFT", 8, 0)
+        row.label:SetPoint("RIGHT", -8, 0)
+        row.label:SetJustifyH("LEFT")
+        row:SetScript("OnEnter", function(self)
+            self:SetBackdropColor(0.22, 0.24, 0.34, 1)
+        end)
+        row:SetScript("OnLeave", function(self)
+            self:SetBackdropColor(0.12, 0.13, 0.17, 0.95)
+        end)
+        menu.rows[index] = row
+    end
+
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", 8, -30 - (index - 1) * 25)
+    row:SetPoint("TOPRIGHT", -8, -30 - (index - 1) * 25)
+    row.label:SetText(label)
+    row:SetScript("OnClick", function()
+        if ns.SetMailRule(itemID, targetCharKey) then
+            menu:Hide()
+            ns.UpdateDisplay()
+            if ns.RefreshMailPanel then
+                ns.RefreshMailPanel()
+            end
+        end
+    end)
+    row:Show()
+end
+
+ShowMailRuleMenu = function(owner, itemID)
+    local menu = CreateRuleMenu()
+    local recipients = ns.GetMailRecipients()
+    local rowCount = 0
+
+    menu.title:SetText(L["RULE_SET_RECIPIENT"])
+    menu.itemID = itemID
+
+    rowCount = rowCount + 1
+    AddRuleMenuRow(menu, rowCount, L["RULE_REMOVE"], nil, itemID)
+
+    if #recipients == 0 then
+        rowCount = rowCount + 1
+        AddRuleMenuRow(menu, rowCount, L["RULE_NO_RECIPIENTS"], nil, itemID)
+        menu.rows[rowCount]:Disable()
+        menu.rows[rowCount]:SetAlpha(0.6)
+    else
+        for _, charKey in ipairs(recipients) do
+            rowCount = rowCount + 1
+            AddRuleMenuRow(menu, rowCount, ns.GetCharacterName(charKey), charKey, itemID)
+            menu.rows[rowCount]:Enable()
+            menu.rows[rowCount]:SetAlpha(1)
+        end
+    end
+
+    for index = rowCount + 1, #menu.rows do
+        menu.rows[index]:Hide()
+    end
+
+    menu:SetHeight(38 + rowCount * 25)
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+    menu:Show()
+end
+
 local function StyleSlotButton(btn, size)
     btn:SetSize(size, size)
     if not btn.SetBackdrop then Mixin(btn, BackdropTemplateMixin) end
@@ -69,6 +163,10 @@ local function StyleSlotButton(btn, size)
     btn.badge:SetPoint("TOPLEFT", 3, -2)
     btn.badge:SetJustifyH("LEFT")
 
+    btn.ruleIndicator = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    btn.ruleIndicator:SetPoint("TOPRIGHT", -3, -2)
+    btn.ruleIndicator:SetTextColor(1, 0.82, 0.2)
+
     btn.hl = btn:CreateTexture(nil, "HIGHLIGHT")
     btn.hl:SetAllPoints(btn.icon)
     btn.hl:SetColorTexture(1, 1, 1, 0.22)
@@ -80,6 +178,14 @@ local function StyleSlotButton(btn, size)
             if self.extraLine then
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(self.extraLine, 0.65, 0.85, 1)
+            end
+            if self.ruleTarget then
+                GameTooltip:AddLine(
+                    string.format(L["RULE_TARGET_FMT"], ns.GetCharacterName(self.ruleTarget)),
+                    1, 0.82, 0.2
+                )
+            else
+                GameTooltip:AddLine(L["RULE_RIGHT_CLICK_HINT"], 0.75, 0.85, 1)
             end
             GameTooltip:Show()
         elseif self.tooltipTitle then
@@ -94,8 +200,12 @@ local function StyleSlotButton(btn, size)
     btn:SetScript("OnLeave", function()
         GameTooltip:Hide()
     end)
-    btn:SetScript("OnClick", function(self)
-        if IsModifiedClick("CHATLINK") and self.itemLink then
+    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    btn:SetScript("OnClick", function(self, button)
+        if button == "RightButton" and self.allowRule and self.itemID then
+            GameTooltip:Hide()
+            ShowMailRuleMenu(self, self.itemID)
+        elseif button == "LeftButton" and IsModifiedClick("CHATLINK") and self.itemLink then
             ChatEdit_InsertLink(self.itemLink)
         end
     end)
@@ -118,6 +228,11 @@ ApplyBackdrop(frame, 0.06, 0.07, 0.09, 0.96, 0.45, 0.42, 0.34, 1)
 
 tinsert(UISpecialFrames, "ForeverBankTrackerFrame")
 ns.mainFrame = frame
+frame:HookScript("OnHide", function()
+    if ruleMenu then
+        ruleMenu:Hide()
+    end
+end)
 
 -- Titelleiste mit Logo, Titel, Autor & Version
 local titleBar = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -426,7 +541,12 @@ end
 -- Render-Logik
 --------------------------------------------------------------------------------
 local function ApplySlotItemData(btn, item, badgeText, extraLine)
+    local itemID = tonumber(item.itemID) or ns.ExtractItemID(item.link)
+    local ruleTarget = itemID and ns.GetMailRule(itemID)
     btn.itemLink = item.link
+    btn.itemID = itemID
+    btn.allowRule = true
+    btn.ruleTarget = ruleTarget
     btn.tooltipTitle = item.name
     btn.tooltipSub = extraLine
     btn.extraLine = extraLine
@@ -443,6 +563,7 @@ local function ApplySlotItemData(btn, item, badgeText, extraLine)
     end
 
     btn.badge:SetText(badgeText or "")
+    btn.ruleIndicator:SetText(ruleTarget and "R" or "")
 end
 
 local function RenderSidebar(isSearching)
@@ -463,7 +584,7 @@ local function RenderSidebar(isSearching)
     for i, charKey in ipairs(keys) do
         local data = ForeverBankDB[charKey]
         local card = GetCharCard(i)
-        local shortName = charKey:match("^([^%-]+)") or charKey
+        local shortName = ns.GetCharacterName(charKey)
         local color = RAID_CLASS_COLORS[data.class] or { r = 0.85, g = 0.85, b = 0.85 }
         local hex = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
 
@@ -503,7 +624,7 @@ local function RenderPaperdoll(data, charKey)
     itemScroll:Hide()
     paperdollFrame:Show()
 
-    local shortName = charKey:match("^([^%-]+)") or charKey
+    local shortName = ns.GetCharacterName(charKey)
     local color = RAID_CLASS_COLORS[data.class] or { r = 1, g = 1, b = 1 }
     local hex = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
     local lvlStr = (data.level and data.level > 0) and string.format(L["LEVEL_FMT"], data.level) or ""
@@ -633,7 +754,7 @@ function ns.UpdateDisplay()
                 totalMatches = totalMatches + 1
                 local locationLines = {}
                 for _, location in ipairs(result.locations) do
-                    local charName = location.charKey:match("^([^%-]+)") or location.charKey
+                    local charName = ns.GetCharacterName(location.charKey)
                     local source = location.inventoryType == "BANK" and L["SOURCE_BANK"] or L["SOURCE_BAGS"]
                     table.insert(locationLines, string.format(L["ORGANIZER_LOCATION_FMT"], charName .. " – " .. source, location.count))
                 end
@@ -657,7 +778,7 @@ function ns.UpdateDisplay()
 
         for charKey, data in pairs(ForeverBankDB) do
             if type(data) == "table" then
-                local shortName = charKey:match("^([^%-]+)") or charKey
+                local shortName = ns.GetCharacterName(charKey)
                 local color = RAID_CLASS_COLORS[data.class] or { r = 0.8, g = 0.8, b = 0.8 }
                 local hex = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
                 local charHits = {}
@@ -707,7 +828,7 @@ function ns.UpdateDisplay()
     end
 
     local data = ForeverBankDB[state.selectedChar]
-    local shortName = state.selectedChar:match("^([^%-]+)") or state.selectedChar
+    local shortName = ns.GetCharacterName(state.selectedChar)
     local color = RAID_CLASS_COLORS[data.class] or { r = 1, g = 1, b = 1 }
     local hex = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
 

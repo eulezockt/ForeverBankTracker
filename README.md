@@ -1,5 +1,16 @@
-# ForeverBankTracker (v2.4.0)
+# ForeverBankTracker (v2.5.0)
 **Author:** EuleZockt
+
+## Mail routing
+- Right-click an item in the Organizer or another item view and choose a saved character to create an account-wide routing rule for that item ID.
+- When the mailbox is open, a themed routing panel appears beside it. **Prepare rule mail** attaches matching items from your current character's bags for the first recipient with available items.
+- The addon prepares at most 12 stacks per message. Review the recipient and attachments, then use the game's Send button. Click Prepare again after sending to prepare remaining items or the next recipient.
+- Bank/equipped items are not mailed. Items that the game refuses to attach are reported; the addon never sends a message automatically.
+- Existing realm-qualified character records and routing targets are upgraded when that character next logs in.
+
+## New in v2.5.0
+- **Account-wide mail rules:** Assign a recipient to items from the Organizer with a right-click.
+- **Mailbox preparation:** Prepare up to 12 matching bag stacks for one recipient at a time; the game's Send button remains the final confirmation.
 
 ## New in v2.4.0
 - **UI Header Metadata:** Displays the addon version (`v2.4.0`) and creator (`by EuleZockt` / `von EuleZockt`) directly in the main window title bar and minimap tooltip.

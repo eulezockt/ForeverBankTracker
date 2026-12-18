@@ -7,11 +7,12 @@ ns.AUTHOR = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata
     or "EuleZockt"
 ns.VERSION = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version")
     or (GetAddOnMetadata and GetAddOnMetadata(addonName, "Version"))
-    or "2.4.0"
+    or "2.5.0"
 ns.MINIMAP_ICON_PATH = "Interface\\AddOns\\" .. addonName .. "\\Textures\\MinimapIcon.tga"
 ns.FALLBACK_ICON_PATH = "Interface\\Icons\\INV_Misc_Bag_08"
 
 ForeverBankDB = ForeverBankDB or {}
+ForeverBankMailRules = ForeverBankMailRules or {}
 
 ns.state = {
     isBankOpen = false,
@@ -73,16 +74,77 @@ for _, s in ipairs(ns.PAPERDOLL_BOTTOM) do table.insert(ns.ALL_EQUIP_SLOTS, s) e
 -- Datenbank- & Formatierungs-Helfer
 --------------------------------------------------------------------------------
 function ns.GetCharKey()
-    local name = UnitName("player")
-    local realm = GetRealmName()
-    return name .. " - " .. realm
+    local name, surname = UnitName("player")
+    local fullName
+    if NameUtil and NameUtil.GetUnmodifiedUnitFullName then
+        fullName = NameUtil.GetUnmodifiedUnitFullName("player")
+    elseif surname and surname ~= "" then
+        local separator = Constants
+            and Constants.CharacterNameSeparatorConsts
+            and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR
+            or " "
+        fullName = name .. separator .. surname
+    else
+        fullName = name
+    end
+    return fullName
+end
+
+local function GetLegacyRealmQualifiedCharKey(name)
+    return name .. " - " .. GetRealmName()
+end
+
+function ns.GetCharacterName(charKey)
+    local name = tostring(charKey)
+    local data = ForeverBankDB[name]
+    if type(data) == "table" and data.characterName then
+        return data.characterName
+    end
+    return name:match("^(.*) %- (.+)$") or name
 end
 
 function ns.EnsureCharEntry(charKey)
     local _, classFile = UnitClass("player")
     local level = UnitLevel("player")
+
+    local legacyCharKeys = {
+        GetLegacyRealmQualifiedCharKey(charKey),
+        GetLegacyRealmQualifiedCharKey(UnitName("player")),
+    }
+    local migratedKeys = {}
+    for _, legacyCharKey in ipairs(legacyCharKeys) do
+        if legacyCharKey ~= charKey and not migratedKeys[legacyCharKey] then
+            migratedKeys[legacyCharKey] = true
+            local legacyEntry = ForeverBankDB[legacyCharKey]
+            if type(legacyEntry) == "table" then
+                local currentEntry = ForeverBankDB[charKey]
+                if type(currentEntry) ~= "table" then
+                    ForeverBankDB[charKey] = legacyEntry
+                else
+                    for _, field in ipairs({
+                        "class", "level", "money", "lastUpdated",
+                        "bank", "bags", "equip", "equipBySlot",
+                    }) do
+                        local value = currentEntry[field]
+                        if value == nil or (type(value) == "table" and not next(value)) then
+                            currentEntry[field] = legacyEntry[field]
+                        end
+                    end
+                end
+                ForeverBankDB[legacyCharKey] = nil
+            end
+
+            for itemID, targetCharKey in pairs(ForeverBankMailRules) do
+                if targetCharKey == legacyCharKey then
+                    ForeverBankMailRules[itemID] = charKey
+                end
+            end
+        end
+    end
+
     if not ForeverBankDB[charKey] then
         ForeverBankDB[charKey] = {
+            characterName = charKey,
             class = classFile,
             level = level,
             money = GetMoney() or 0,
@@ -103,7 +165,57 @@ function ns.EnsureCharEntry(charKey)
     e.bags = e.bags or {}
     e.equip = e.equip or {}
     e.equipBySlot = e.equipBySlot or {}
+    e.characterName = charKey
     return e
+end
+
+function ns.IsKnownCharacterKey(charKey)
+    local data = ForeverBankDB[charKey]
+    return type(charKey) == "string"
+        and type(data) == "table"
+        and data.characterName == charKey
+        and (data.class ~= nil or data.bank ~= nil or data.bags ~= nil or data.equip ~= nil)
+end
+
+function ns.GetMailRecipients()
+    local recipients = {}
+    local currentChar = ns.GetCharKey()
+
+    for charKey in pairs(ForeverBankDB) do
+        if type(charKey) == "string"
+            and charKey ~= currentChar
+            and ns.IsKnownCharacterKey(charKey) then
+            table.insert(recipients, charKey)
+        end
+    end
+
+    table.sort(recipients)
+    return recipients
+end
+
+function ns.GetMailRule(itemID)
+    itemID = tonumber(itemID)
+    if not itemID then return nil end
+    return ForeverBankMailRules[itemID]
+end
+
+function ns.SetMailRule(itemID, targetCharKey)
+    itemID = tonumber(itemID)
+    if not itemID or itemID <= 0 then return false end
+
+    if targetCharKey == nil then
+        ForeverBankMailRules[itemID] = nil
+        return true
+    end
+
+    if type(targetCharKey) ~= "string"
+        or targetCharKey == ns.GetCharKey()
+        or not ns.IsKnownCharacterKey(targetCharKey) then
+        return false
+    end
+
+    ForeverBankMailRules[itemID] = targetCharKey
+    return true
 end
 
 function ns.ExtractItemID(link)
@@ -318,7 +430,7 @@ function ns.GetAccountItemCounts(targetItemID)
             grandTotal = grandTotal + charTotal
             table.insert(results, {
                 charKey = charKey,
-                shortName = charKey:match("^([^%-]+)") or charKey,
+                shortName = ns.GetCharacterName(charKey),
                 class = data.class,
                 bank = bankCount,
                 bags = bagCount,
