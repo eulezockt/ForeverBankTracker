@@ -12,6 +12,8 @@ models:
     provider: lmstudio
     model: autodetect
     apiBase: http://localhost:1234/v1
+    capabilities:
+      - tool_use
     systemMessage: |
       Du bist ein Experte für World of Warcraft Addon-Entwicklung in Lua für World of Warcraft: Forever (Client-Branch 1.60.1, basierend auf der modernen Dragonflight/The War Within UI- & C_-Namespace-API).
 
