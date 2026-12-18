@@ -8,7 +8,7 @@
 - Bank/equipped items are not mailed. Items that the game refuses to attach are reported; the addon never sends a message automatically.
 - Existing realm-qualified character records and routing targets are upgraded when that character next logs in.
 
-## New in v2.5.0
+## New in v2.6.0
 - **Account-wide mail rules:** Assign a recipient to items from the Organizer with a right-click.
 - **Mailbox preparation:** Prepare up to 12 matching bag stacks for one recipient at a time; the game's Send button remains the final confirmation.
 
