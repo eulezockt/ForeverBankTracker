@@ -5,6 +5,13 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: curseforge-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -14,15 +21,34 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Inject tag version into TOC
+      - name: Validate release tag and version metadata
         shell: bash
         run: |
-          TAG_NAME="${GITHUB_REF#refs/tags/}"
-          CLEAN_VERSION="${TAG_NAME#v}"
-          CLEAN_VERSION="${CLEAN_VERSION%-forever}"
-          sed -i "s/^## Version:.*/## Version: ${CLEAN_VERSION}/" ForeverBankTracker.toc
-          echo "Updated TOC version:"
-          grep "^## Version:" ForeverBankTracker.toc
+          TAG_NAME="${GITHUB_REF_NAME}"
+
+          if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must use vMAJOR.MINOR.PATCH (for example v2.7.0); got '$TAG_NAME'."
+            exit 1
+          fi
+
+          if [[ "$(git cat-file -t "$TAG_NAME")" != "tag" ]]; then
+            echo "::error::Release tag '$TAG_NAME' must be an annotated Git tag."
+            exit 1
+          fi
+
+          VERSION="${TAG_NAME#v}"
+          grep -Fxq "## Version: ${VERSION}" ForeverBankTracker.toc || {
+            echo "::error::ForeverBankTracker.toc must contain '## Version: ${VERSION}'."
+            exit 1
+          }
+          grep -Fxq "# ForeverBankTracker (v${VERSION})" README.md || {
+            echo "::error::README.md heading must be '# ForeverBankTracker (v${VERSION})'."
+            exit 1
+          }
+          grep -Fxq "## [${VERSION}]" release-notes.md || {
+            echo "::error::release-notes.md must contain a '## [${VERSION}]' heading."
+            exit 1
+          }
 
       - name: Package and upload to CurseForge
         uses: BigWigsMods/packager@v2
