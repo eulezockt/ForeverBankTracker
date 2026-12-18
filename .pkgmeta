@@ -6,6 +6,7 @@ externals:
 ignore:
   - README.md
   - .github
+  - .vscode
   - release-notes.md
 
 manual-changelog:

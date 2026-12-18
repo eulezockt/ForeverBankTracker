@@ -11,6 +11,7 @@
 - When asked to prepare the next release without a specified version, infer the smallest suitable SemVer bump from changes since the previous tag: breaking changes are major, new backwards-compatible features are minor, and backwards-compatible fixes are patch. Do not release for documentation-only or internal-only changes unless requested. State the proposed version and note summary before creating or pushing a tag.
 - Preparing files, notes, and validation can be done as one task. Creating/pushing a tag or triggering the CurseForge deployment requires an explicit user request.
 - Follow [the release procedure](.github/RELEASING.md) when preparing a release.
+- When the user invokes `/release-addon`, treat that as an explicit request to follow the end-to-end release workflow in `.github/skills/release-addon/SKILL.md`.
 
 ## Commit and pull request messages
 
