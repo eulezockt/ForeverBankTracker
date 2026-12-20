@@ -22,4 +22,4 @@
 - Filter to items present in multiple inventories, then narrow the results to materials, consumables, or other item categories.
 
 ## Professions
-- The Professions tab shows learned professions, skill levels, and expandable known-recipe lists for saved characters. Profession rows with recipes can be expanded or collapsed with `+` / `-`; open each learned profession once to capture its known recipes. Recipe names are included in the account-wide search.
+- The Professions tab shows learned professions, skill levels, expandable known-recipe lists, and required ingredient stock for saved characters. Expand a recipe to compare required ingredients with saved bag and bank scans from all characters and see the estimated crafts supported by that stock. Expand an ingredient to see its quantities in each character's bags and bank. Open each learned profession after installing an update to capture its recipes and ingredients. Counts reflect the last scan for each character; currency and other non-item costs are excluded.

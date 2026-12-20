@@ -430,6 +430,50 @@ function ns.ScanProfessions()
     return true
 end
 
+local function GetRecipeReagentData(recipeID)
+    if type(C_TradeSkillUI.GetRecipeSchematic) ~= "function" then return nil end
+
+    local schematic = C_TradeSkillUI.GetRecipeSchematic(recipeID, false)
+    if type(schematic) ~= "table" or type(schematic.reagentSlotSchematics) ~= "table" then
+        return nil
+    end
+
+    local reagentData = {
+        slots = {},
+        hasUntrackedRequiredCosts = false,
+    }
+
+    for _, slot in ipairs(schematic.reagentSlotSchematics) do
+        if type(slot) == "table" and slot.required == true then
+            local quantityRequired = tonumber(slot.quantityRequired) or 0
+            local options = {}
+            local seenItemIDs = {}
+
+            for _, reagent in ipairs(slot.reagents or {}) do
+                local itemID = type(reagent) == "table" and tonumber(reagent.itemID)
+                if itemID and not seenItemIDs[itemID] then
+                    seenItemIDs[itemID] = true
+                    table.insert(options, {
+                        itemID = itemID,
+                        name = C_Item.GetItemNameByID(itemID),
+                    })
+                end
+            end
+
+            if quantityRequired > 0 and #options > 0 then
+                table.insert(reagentData.slots, {
+                    quantityRequired = quantityRequired,
+                    options = options,
+                })
+            elseif quantityRequired > 0 then
+                reagentData.hasUntrackedRequiredCosts = true
+            end
+        end
+    end
+
+    return reagentData
+end
+
 function ns.ScanCurrentTradeSkillRecipes()
     if type(C_TradeSkillUI) ~= "table" then return false end
     if type(C_TradeSkillUI.GetAllRecipeIDs) ~= "function"
@@ -461,6 +505,7 @@ function ns.ScanCurrentTradeSkillRecipes()
                 table.insert(recipesBySkillLine[skillLineKey].recipes, {
                     recipeID = recipeID,
                     name = recipeInfo.name,
+                    reagents = GetRecipeReagentData(recipeID),
                 })
             end
         end
@@ -497,6 +542,19 @@ function ns.ScanCurrentTradeSkillRecipes()
         end
 
         if profession then
+            local previousRecipes = {}
+            for _, previousRecipe in ipairs(profession.recipes or {}) do
+                if type(previousRecipe) == "table" and previousRecipe.recipeID then
+                    previousRecipes[previousRecipe.recipeID] = previousRecipe
+                end
+            end
+            for _, recipe in ipairs(recipeGroup.recipes) do
+                if not recipe.reagents then
+                    local previousRecipe = previousRecipes[recipe.recipeID]
+                    recipe.reagents = previousRecipe and previousRecipe.reagents
+                end
+            end
+
             profession.skillLineID = recipeGroup.skillLineID or profession.skillLineID
             profession.recipes = recipeGroup.recipes
             updated = true
