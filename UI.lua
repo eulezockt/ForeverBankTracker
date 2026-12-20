@@ -556,6 +556,19 @@ local function GetProfessionRowWidget(idx)
         row.skill:SetWidth(90)
         row.skill:SetJustifyH("RIGHT")
 
+        row:SetScript("OnEnter", function(self)
+            if type(self.recipeNames) ~= "table" or #self.recipeNames == 0 then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["PROFESSION_RECIPES_TOOLTIP"])
+            for _, recipeName in ipairs(self.recipeNames) do
+                GameTooltip:AddLine(recipeName)
+            end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function()
+            GameTooltip_Hide()
+        end)
+
         professionRowPool[idx] = row
     end
     return professionRowPool[idx]
@@ -750,8 +763,16 @@ local function RenderProfessionOverview(query)
             local professions = {}
             for _, profession in ipairs(data.professions or {}) do
                 local professionName = tostring(profession.name or "")
+                local recipeMatches = false
+                for _, recipe in ipairs(profession.recipes or {}) do
+                    if tostring(recipe.name or ""):lower():find(query, 1, true) then
+                        recipeMatches = true
+                        break
+                    end
+                end
                 if query == "" or characterMatches
-                    or professionName:lower():find(query, 1, true) then
+                    or professionName:lower():find(query, 1, true)
+                    or recipeMatches then
                     table.insert(professions, profession)
                 end
             end
@@ -783,6 +804,7 @@ local function RenderProfessionOverview(query)
         row:SetPoint("TOPLEFT", 2, 0)
         row.name:SetText(query == "" and L["PROFESSIONS_EMPTY"] or L["PROFESSIONS_NO_MATCHES"])
         row.skill:SetText("")
+        row.recipeNames = {}
         row:Show()
         itemContent:SetHeight(26)
         return
@@ -813,6 +835,7 @@ local function RenderProfessionOverview(query)
             row:SetPoint("TOPLEFT", 2, -yOffset)
             row.name:SetText("|cffaaaaaa" .. emptyMessage .. "|r")
             row.skill:SetText("")
+            row.recipeNames = {}
             row:Show()
             yOffset = yOffset + 26
         else
@@ -821,7 +844,17 @@ local function RenderProfessionOverview(query)
                 local row = GetProfessionRowWidget(rowIndex)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 2, -yOffset)
-                row.name:SetText(profession.name or L["UNKNOWN"])
+                local recipeNames = {}
+                for _, recipe in ipairs(profession.recipes or {}) do
+                    table.insert(recipeNames, tostring(recipe.name or ""))
+                end
+                row.recipeNames = recipeNames
+                local professionName = profession.name or L["UNKNOWN"]
+                if #recipeNames > 0 then
+                    professionName = professionName .. "  |cffbbbbbb(" ..
+                        string.format(L["PROFESSION_RECIPES_FMT"], #recipeNames) .. ")|r"
+                end
+                row.name:SetText(professionName)
                 row.skill:SetText(string.format(
                     L["PROFESSION_SKILL_FMT"],
                     profession.skillLevel or 0,

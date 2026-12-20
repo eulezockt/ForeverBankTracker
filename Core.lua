@@ -396,11 +396,12 @@ function ns.ScanProfessions()
 
     for _, professionEntry in ipairs(professionIndices) do
         if professionEntry.index then
-            local name, _, skillLevel, maxSkillLevel, _, _, _, _, _, _, skillLineName =
+            local name, _, skillLevel, maxSkillLevel, _, _, skillLine, _, _, expansionName =
                 GetProfessionInfo(professionEntry.index)
             if name then
                 table.insert(professions, {
-                    name = skillLineName and skillLineName ~= "" and skillLineName or name,
+                    name = name,
+                    skillLineID = skillLine,
                     isPrimary = professionEntry.isPrimary or false,
                     skillLevel = skillLevel or 0,
                     maxSkillLevel = maxSkillLevel or 0,
@@ -415,6 +416,68 @@ function ns.ScanProfessions()
 
     entry.professions = professions
     return true
+end
+
+function ns.ScanCurrentTradeSkillRecipes()
+    if type(C_TradeSkillUI) ~= "table" then return false end
+    if type(C_TradeSkillUI.GetTradeSkillLine) ~= "function"
+        or type(C_TradeSkillUI.GetAllRecipeIDs) ~= "function"
+        or type(C_TradeSkillUI.GetRecipeInfo) ~= "function" then
+        return false
+    end
+
+    local skillLineID, skillLineName = C_TradeSkillUI.GetTradeSkillLine()
+    local recipeIDs = C_TradeSkillUI.GetAllRecipeIDs()
+    if (not skillLineID and not skillLineName) or type(recipeIDs) ~= "table" then
+        return false
+    end
+
+    local recipes = {}
+    for _, recipeID in ipairs(recipeIDs) do
+        local recipeInfo = C_TradeSkillUI.GetRecipeInfo(recipeID)
+        if type(recipeInfo) == "table"
+            and recipeInfo.learned
+            and type(recipeInfo.name) == "string"
+            and recipeInfo.name ~= "" then
+            table.insert(recipes, {
+                recipeID = recipeID,
+                name = recipeInfo.name,
+            })
+        end
+    end
+
+    table.sort(recipes, function(left, right)
+        return left.name < right.name
+    end)
+
+    local charKey = ns.GetCharKey()
+    local entry = ns.EnsureCharEntry(charKey)
+    entry.professions = type(entry.professions) == "table" and entry.professions or {}
+
+    local profession
+    for _, candidate in ipairs(entry.professions) do
+        if (skillLineID and candidate.skillLineID == skillLineID)
+            or (skillLineName and candidate.name == skillLineName) then
+            profession = candidate
+            break
+        end
+    end
+
+    if not profession and skillLineName then
+        profession = { name = skillLineName, isPrimary = false, skillLevel = 0, maxSkillLevel = 0 }
+        table.insert(entry.professions, profession)
+    end
+
+    if profession then
+        profession.skillLineID = skillLineID
+        profession.recipes = recipes
+        table.sort(entry.professions, function(left, right)
+            return tostring(left.name) < tostring(right.name)
+        end)
+        return true
+    end
+
+    return false
 end
 
 function ns.RefreshUIIfShown()
@@ -663,6 +726,8 @@ eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
 eventFrame:RegisterEvent("BANKFRAME_OPENED")
 eventFrame:RegisterEvent("BANKFRAME_CLOSED")
 eventFrame:RegisterEvent("BAG_UPDATE")
+eventFrame:RegisterEvent("TRADE_SKILL_SHOW")
+eventFrame:RegisterEvent("TRADE_SKILL_UPDATE")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_LOGIN" then
@@ -700,5 +765,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             ns.ScanBank()
             ns.RefreshUIIfShown()
         end
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" then
+        C_Timer.After(0.1, function()
+            if ns.ScanCurrentTradeSkillRecipes() then
+                ns.RefreshUIIfShown()
+            end
+        end)
     end
 end)
