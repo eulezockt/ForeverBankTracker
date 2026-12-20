@@ -727,7 +727,6 @@ eventFrame:RegisterEvent("BANKFRAME_OPENED")
 eventFrame:RegisterEvent("BANKFRAME_CLOSED")
 eventFrame:RegisterEvent("BAG_UPDATE")
 eventFrame:RegisterEvent("TRADE_SKILL_SHOW")
-eventFrame:RegisterEvent("TRADE_SKILL_UPDATE")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_LOGIN" then
@@ -765,7 +764,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             ns.ScanBank()
             ns.RefreshUIIfShown()
         end
-    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" then
+    elseif event == "TRADE_SKILL_SHOW" then
         C_Timer.After(0.1, function()
             if ns.ScanCurrentTradeSkillRecipes() then
                 ns.RefreshUIIfShown()
