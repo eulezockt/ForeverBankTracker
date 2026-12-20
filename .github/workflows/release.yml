@@ -4,12 +4,23 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Annotated release tag to package (for example v2.6.1)
+        required: true
+        type: string
+      confirm_upload:
+        description: Confirm upload to CurseForge
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: curseforge-release-${{ github.ref }}
+  group: curseforge-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -19,22 +30,62 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Validate release tag and version metadata
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG_INPUT: ${{ inputs.tag }}
+          CONFIRM_UPLOAD: ${{ inputs.confirm_upload }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH}" ]]; then
+              echo "::error::Manual releases must be run from the default branch (${DEFAULT_BRANCH})."
+              exit 1
+            fi
+            if [[ "$CONFIRM_UPLOAD" != "true" ]]; then
+              echo "::error::Confirm the CurseForge upload before starting a manual release."
+              exit 1
+            fi
+            TAG_NAME="${TAG_INPUT}"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+          fi
 
           if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Release tag must use vMAJOR.MINOR.PATCH (for example v2.7.0); got '$TAG_NAME'."
             exit 1
           fi
 
-          if [[ "$(git cat-file -t "$TAG_NAME")" != "tag" ]]; then
+          TAG_REF="refs/verify-tags/${TAG_NAME}"
+          if ! git fetch --no-tags origin "refs/tags/${TAG_NAME}:${TAG_REF}"; then
+            echo "::error::Could not fetch release tag '${TAG_NAME}'."
+            exit 1
+          fi
+          if [[ "$(git cat-file -t "$TAG_REF")" != "tag" ]]; then
             echo "::error::Release tag '$TAG_NAME' must be an annotated Git tag."
             exit 1
           fi
+
+          TAG_COMMIT="$(git rev-parse "${TAG_REF}^{commit}")"
+          if ! git fetch --no-tags origin \
+            "refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"; then
+            echo "::error::Could not fetch the default branch '${DEFAULT_BRANCH}'."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TAG_COMMIT" "refs/remotes/origin/${DEFAULT_BRANCH}"; then
+            echo "::error::Release tag '${TAG_NAME}' must point to a commit on the default branch."
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "push" && "$TAG_COMMIT" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release tag '${TAG_NAME}' does not point to the triggering commit."
+            exit 1
+          fi
+
+          git checkout --detach "$TAG_COMMIT"
 
           VERSION="${TAG_NAME#v}"
           grep -Fxq "## Version: ${VERSION}" ForeverBankTracker.toc || {
