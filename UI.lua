@@ -549,13 +549,15 @@ local function GetProfessionRowWidget(idx)
 
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.name:SetPoint("LEFT", 8, 0)
-        row.name:SetPoint("RIGHT", -105, 0)
         row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
 
         row.skill = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.skill:SetPoint("RIGHT", -8, 0)
         row.skill:SetWidth(90)
         row.skill:SetJustifyH("RIGHT")
+        row.skill:SetWordWrap(false)
+        row.name:SetPoint("RIGHT", row.skill, "LEFT", -8, 0)
 
         row:EnableMouse(true)
         row:SetScript("OnEnter", function(self)
@@ -802,6 +804,7 @@ local function RenderProfessionOverview(query)
         row:SetPoint("TOPLEFT", 2, 0)
         row.name:SetText(query == "" and L["PROFESSIONS_EMPTY"] or L["PROFESSIONS_NO_MATCHES"])
         row.skill:SetText("")
+        row.skill:SetWidth(90)
         row.recipeNames = {}
         row:Show()
         itemContent:SetHeight(26)
@@ -833,6 +836,7 @@ local function RenderProfessionOverview(query)
             row:SetPoint("TOPLEFT", 2, -yOffset)
             row.name:SetText("|cffaaaaaa" .. emptyMessage .. "|r")
             row.skill:SetText("")
+            row.skill:SetWidth(90)
             row.recipeNames = {}
             row:Show()
             yOffset = yOffset + 26
@@ -868,6 +872,7 @@ local function RenderProfessionOverview(query)
                     profession.skillLevel or 0,
                     profession.maxSkillLevel or 0
                 ))
+                row.skill:SetWidth(math.max(90, row.skill:GetStringWidth() + 2))
                 row.expandable = #recipeNames > 0
                 row:SetScript("OnMouseDown", function()
                     if #recipeNames > 0 then
@@ -887,6 +892,7 @@ local function RenderProfessionOverview(query)
                             recipeRow:SetPoint("TOPLEFT", 18, -yOffset)
                             recipeRow.name:SetText("|cffbbbbbb- |r" .. recipeName)
                             recipeRow.skill:SetText("")
+                            recipeRow.skill:SetWidth(90)
                             recipeRow.recipeNames = {}
                             recipeRow.expandable = false
                             recipeRow:SetScript("OnMouseDown", nil)
