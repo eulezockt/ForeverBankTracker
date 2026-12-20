@@ -1,4 +1,4 @@
-# ForeverBankTracker (v2.6.1)
+# ForeverBankTracker (v2.7.0)
 **Author:** EuleZockt
 
 ## Mail routing
