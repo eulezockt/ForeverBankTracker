@@ -392,6 +392,7 @@ function ns.ScanProfessions()
         { index = fishing },
         { index = cooking },
     }
+    local previousProfessions = type(entry.professions) == "table" and entry.professions or {}
     local professions = {}
 
     for _, professionEntry in ipairs(professionIndices) do
@@ -399,12 +400,23 @@ function ns.ScanProfessions()
             local name, _, skillLevel, maxSkillLevel, _, _, skillLine, _, _, expansionName =
                 GetProfessionInfo(professionEntry.index)
             if name then
+                local recipes
+                for _, previousProfession in ipairs(previousProfessions) do
+                    if type(previousProfession) == "table"
+                        and ((skillLine and previousProfession.skillLineID == skillLine)
+                            or previousProfession.name == name) then
+                        recipes = previousProfession.recipes
+                        break
+                    end
+                end
+
                 table.insert(professions, {
                     name = name,
                     skillLineID = skillLine,
                     isPrimary = professionEntry.isPrimary or false,
                     skillLevel = skillLevel or 0,
                     maxSkillLevel = maxSkillLevel or 0,
+                    recipes = recipes,
                 })
             end
         end
