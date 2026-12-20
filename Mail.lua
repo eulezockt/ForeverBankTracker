@@ -2,6 +2,25 @@ local addonName, ns = ...
 local L = ns.L
 
 local mailPanel
+if type(ForeverBankMailRPEnabled) ~= "boolean" then
+    ForeverBankMailRPEnabled = true
+end
+
+local ROLEPLAY_CLASS_KEYS = {
+    WARRIOR = "WARRIOR",
+    PALADIN = "PALADIN",
+    HUNTER = "HUNTER",
+    ROGUE = "ROGUE",
+    PRIEST = "PRIEST",
+    DEATHKNIGHT = "DEATHKNIGHT",
+    SHAMAN = "SHAMAN",
+    MAGE = "MAGE",
+    WARLOCK = "WARLOCK",
+    MONK = "MONK",
+    DRUID = "DRUID",
+    DEMONHUNTER = "DEMONHUNTER",
+    EVOKER = "EVOKER",
+}
 
 local function Notify(message, isError)
     if mailPanel and mailPanel.status then
@@ -17,6 +36,65 @@ end
 
 local function GetRecipientName(charKey)
     return ns.GetCharacterName(charKey)
+end
+
+local function GetFeaturedProfession(charKey)
+    local characterData = ForeverBankDB[charKey]
+    local professions = type(characterData) == "table" and characterData.professions
+    if type(professions) ~= "table" then
+        return nil
+    end
+
+    local featuredProfession
+    for _, profession in ipairs(professions) do
+        if type(profession) == "table" and type(profession.name) == "string" then
+            local isPrimary = profession.isPrimary == true
+            local featuredIsPrimary = featuredProfession and featuredProfession.isPrimary == true
+            local skillLevel = tonumber(profession.skillLevel) or 0
+            local featuredSkillLevel = featuredProfession
+                and (tonumber(featuredProfession.skillLevel) or 0)
+                or 0
+            if not featuredProfession
+                or (isPrimary and not featuredIsPrimary)
+                or (isPrimary == featuredIsPrimary and skillLevel > featuredSkillLevel) then
+                featuredProfession = profession
+            end
+        end
+    end
+    return featuredProfession
+end
+
+local function GetRoleplayMailText(charKey)
+    local _, senderClass = UnitClass("player")
+    local recipientData = ForeverBankDB[charKey]
+    local senderClassKey = ROLEPLAY_CLASS_KEYS[senderClass] or "GENERIC"
+    local recipientClassKey = ROLEPLAY_CLASS_KEYS[recipientData and recipientData.class] or "GENERIC"
+    local senderFlavor = L["MAIL_RP_FROM_" .. senderClassKey]
+    local recipientFlavor = L["MAIL_RP_TO_" .. recipientClassKey]
+    local senderProfession = GetFeaturedProfession(ns.GetCharKey())
+    local recipientProfession = GetFeaturedProfession(charKey)
+
+    if senderProfession then
+        senderFlavor = senderFlavor .. " " .. string.format(
+            L["MAIL_RP_PROFESSION_FROM_FMT"],
+            senderProfession.name
+        )
+    end
+    if recipientProfession then
+        recipientFlavor = recipientFlavor .. " " .. string.format(
+            L["MAIL_RP_PROFESSION_TO_FMT"],
+            recipientProfession.name
+        )
+    end
+
+    local body = string.format(
+        L["MAIL_RP_BODY_FMT"],
+        senderFlavor,
+        GetRecipientName(charKey),
+        recipientFlavor,
+        ns.GetCharacterName(ns.GetCharKey())
+    )
+    return L["MAIL_RP_SUBJECT"], body
 end
 
 local function GetRuleMailGroups()
@@ -93,6 +171,7 @@ local function HasExistingMailDraft()
 end
 
 local function PrepareNextRuleMail()
+    local roleplayEnabled = mailPanel and mailPanel.roleplayCheck:GetChecked()
     if InCombatLockdown and InCombatLockdown() then
         Notify(L["MAIL_PREPARE_COMBAT"], true)
         return
@@ -102,6 +181,7 @@ local function PrepareNextRuleMail()
         return
     end
     if not SendMailNameEditBox or not SendMailSubjectEditBox
+        or (roleplayEnabled and not SendMailBodyEditBox)
         or not ClickSendMailItemButton or not HasSendMailItem
         or not C_Container or not C_Container.PickupContainerItem then
         Notify(L["MAIL_PREPARE_API_ERROR"], true)
@@ -148,7 +228,13 @@ local function PrepareNextRuleMail()
     end
 
     SendMailNameEditBox:SetText(GetRecipientName(targetCharKey))
-    SendMailSubjectEditBox:SetText(L["MAIL_SUBJECT"])
+    if roleplayEnabled then
+        local subject, body = GetRoleplayMailText(targetCharKey)
+        SendMailSubjectEditBox:SetText(subject)
+        SendMailBodyEditBox:SetText(body)
+    else
+        SendMailSubjectEditBox:SetText(L["MAIL_SUBJECT"])
+    end
     Notify(string.format(L["MAIL_PREPARED_FMT"], attachedCount, ns.GetCharacterName(targetCharKey)))
     if failedCount > 0 then
         Notify(string.format(L["MAIL_PREPARE_FAILED_FMT"], failedCount), true)
@@ -158,7 +244,7 @@ end
 
 local function CreateMailPanel()
     mailPanel = CreateFrame("Frame", "ForeverBankTrackerMailPanel", UIParent, "BackdropTemplate")
-    mailPanel:SetSize(330, 310)
+    mailPanel:SetSize(330, 350)
     mailPanel:SetFrameStrata("HIGH")
     mailPanel:SetClampedToScreen(true)
     mailPanel:SetMovable(true)
@@ -219,6 +305,15 @@ local function CreateMailPanel()
     mailPanel.status:SetHeight(40)
     mailPanel.status:SetJustifyH("LEFT")
     mailPanel.status:SetJustifyV("TOP")
+
+    mailPanel.roleplayCheck = CreateFrame("CheckButton", nil, mailPanel, "UICheckButtonTemplate")
+    mailPanel.roleplayCheck:SetSize(24, 24)
+    mailPanel.roleplayCheck:SetPoint("BOTTOMLEFT", 12, 48)
+    mailPanel.roleplayCheck.Text:SetText(L["MAIL_RP_CHECKBOX"])
+    mailPanel.roleplayCheck:SetChecked(ForeverBankMailRPEnabled)
+    mailPanel.roleplayCheck:SetScript("OnClick", function(self)
+        ForeverBankMailRPEnabled = self:GetChecked() and true or false
+    end)
 
     local prepareButton = CreateFrame("Button", nil, mailPanel, "BackdropTemplate")
     prepareButton:SetSize(290, 28)

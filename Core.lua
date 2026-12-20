@@ -1,13 +1,10 @@
 local addonName, ns = ...
 local L = ns.L
+local professionAPINoticeShown = false
 
 ns.ADDON_NAME = addonName
-ns.AUTHOR = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Author")
-    or (GetAddOnMetadata and GetAddOnMetadata(addonName, "Author"))
-    or "EuleZockt"
-ns.VERSION = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version")
-    or (GetAddOnMetadata and GetAddOnMetadata(addonName, "Version"))
-    or "2.5.0"
+ns.AUTHOR = C_AddOns.GetAddOnMetadata(addonName, "Author")
+ns.VERSION = C_AddOns.GetAddOnMetadata(addonName, "Version")
 ns.MINIMAP_ICON_PATH = "Interface\\AddOns\\" .. addonName .. "\\Textures\\MinimapIcon.tga"
 ns.FALLBACK_ICON_PATH = "Interface\\Icons\\INV_Misc_Bag_08"
 
@@ -17,7 +14,7 @@ ForeverBankMailRules = ForeverBankMailRules or {}
 ns.state = {
     isBankOpen = false,
     selectedChar = nil,
-    viewMode = "BANK", -- "BANK", "BAGS", "EQUIP", "ALL", "ORGANIZER"
+    viewMode = "BANK", -- "BANK", "BAGS", "EQUIP", "ALL", "ORGANIZER", "PROFESSIONS"
     organizerDuplicatesOnly = true,
     organizerCategory = "ALL",
 }
@@ -123,6 +120,7 @@ function ns.EnsureCharEntry(charKey)
                 else
                     for _, field in ipairs({
                         "class", "level", "money", "lastUpdated",
+                        "professions",
                         "bank", "bags", "equip", "equipBySlot",
                     }) do
                         local value = currentEntry[field]
@@ -375,6 +373,50 @@ function ns.UpdateMoney()
     entry.money = GetMoney() or 0
 end
 
+function ns.ScanProfessions()
+    if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then
+        if not professionAPINoticeShown then
+            print("|cffffd100ForeverBankTracker:|r " .. L["PROFESSIONS_API_UNAVAILABLE"])
+            professionAPINoticeShown = true
+        end
+        return false
+    end
+
+    local charKey = ns.GetCharKey()
+    local entry = ns.EnsureCharEntry(charKey)
+    local primaryProfession1, primaryProfession2, archaeology, fishing, cooking = GetProfessions()
+    local professionIndices = {
+        { index = primaryProfession1, isPrimary = true },
+        { index = primaryProfession2, isPrimary = true },
+        { index = archaeology },
+        { index = fishing },
+        { index = cooking },
+    }
+    local professions = {}
+
+    for _, professionEntry in ipairs(professionIndices) do
+        if professionEntry.index then
+            local name, _, skillLevel, maxSkillLevel, _, _, _, _, _, _, skillLineName =
+                GetProfessionInfo(professionEntry.index)
+            if name then
+                table.insert(professions, {
+                    name = skillLineName and skillLineName ~= "" and skillLineName or name,
+                    isPrimary = professionEntry.isPrimary or false,
+                    skillLevel = skillLevel or 0,
+                    maxSkillLevel = maxSkillLevel or 0,
+                })
+            end
+        end
+    end
+
+    table.sort(professions, function(left, right)
+        return left.name < right.name
+    end)
+
+    entry.professions = professions
+    return true
+end
+
 function ns.RefreshUIIfShown()
     if ns.mainFrame and ns.mainFrame:IsShown() and ns.UpdateDisplay then
         ns.UpdateDisplay()
@@ -617,6 +659,7 @@ local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:RegisterEvent("PLAYER_MONEY")
 eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
 eventFrame:RegisterEvent("BANKFRAME_OPENED")
 eventFrame:RegisterEvent("BANKFRAME_CLOSED")
 eventFrame:RegisterEvent("BAG_UPDATE")
@@ -627,6 +670,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         ns.EnsureCharEntry(ns.state.selectedChar)
         ns.ScanPlayerBags()
         ns.ScanEquipment()
+        ns.ScanProfessions()
         if ns.PositionMinimapButton then
             ns.PositionMinimapButton()
             C_Timer.After(0.5, ns.PositionMinimapButton)
@@ -637,6 +681,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         ns.ScanEquipment()
         ns.RefreshUIIfShown()
+    elseif event == "SKILL_LINES_CHANGED" then
+        if ns.ScanProfessions() then
+            ns.RefreshUIIfShown()
+        end
     elseif event == "BANKFRAME_OPENED" then
         ns.state.isBankOpen = true
         ns.ScanBank()

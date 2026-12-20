@@ -354,12 +354,13 @@ local tabDefs = {
     { key = "EQUIP", labelKey = "TAB_EQUIP" },
     { key = "ALL",   labelKey = "TAB_ALL" },
     { key = "ORGANIZER", labelKey = "TAB_ORGANIZER" },
+    { key = "PROFESSIONS", labelKey = "TAB_PROFESSIONS" },
 }
 
 local tabButtons = {}
 for i, def in ipairs(tabDefs) do
     local tab = CreateFrame("Button", nil, mainArea, "BackdropTemplate")
-    tab:SetSize(94, 28)
+    tab:SetSize(80, 28)
     if i == 1 then
         tab:SetPoint("TOPLEFT", 10, -8)
     else
@@ -510,6 +511,7 @@ for i, s in ipairs(ns.PAPERDOLL_BOTTOM) do CreatePaperdollSlot(s, "BOTTOM", i) e
 --------------------------------------------------------------------------------
 local slotPool = {}
 local headerPool = {}
+local professionRowPool = {}
 
 local function GetSlotWidget(idx)
     if not slotPool[idx] then
@@ -535,6 +537,28 @@ end
 local function HideAllContentWidgets()
     for _, w in ipairs(slotPool) do w:Hide() end
     for _, w in ipairs(headerPool) do w:Hide() end
+    for _, w in ipairs(professionRowPool) do w:Hide() end
+end
+
+local function GetProfessionRowWidget(idx)
+    if not professionRowPool[idx] then
+        local row = CreateFrame("Frame", nil, itemContent, "BackdropTemplate")
+        row:SetSize(465, 22)
+        ApplyBackdrop(row, 0.10, 0.11, 0.15, 0.85, 0.22, 0.22, 0.28, 0.6)
+
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.name:SetPoint("LEFT", 8, 0)
+        row.name:SetPoint("RIGHT", -105, 0)
+        row.name:SetJustifyH("LEFT")
+
+        row.skill = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.skill:SetPoint("RIGHT", -8, 0)
+        row.skill:SetWidth(90)
+        row.skill:SetJustifyH("RIGHT")
+
+        professionRowPool[idx] = row
+    end
+    return professionRowPool[idx]
 end
 
 --------------------------------------------------------------------------------
@@ -711,6 +735,107 @@ local function RenderSlotGrid(sections)
     itemContent:SetHeight(math.max(1, yOffset))
 end
 
+local function RenderProfessionOverview(query)
+    paperdollFrame:Hide()
+    itemScroll:Show()
+    HideAllContentWidgets()
+
+    local characters = {}
+    local totalProfessions = 0
+    for charKey, data in pairs(ForeverBankDB) do
+        if type(data) == "table" then
+            local characterName = ns.GetCharacterName(charKey)
+            local characterMatches = query == ""
+                or characterName:lower():find(query, 1, true) ~= nil
+            local professions = {}
+            for _, profession in ipairs(data.professions or {}) do
+                local professionName = tostring(profession.name or "")
+                if query == "" or characterMatches
+                    or professionName:lower():find(query, 1, true) then
+                    table.insert(professions, profession)
+                end
+            end
+
+            if query == "" or characterMatches or #professions > 0 then
+                table.insert(characters, {
+                    charKey = charKey,
+                    data = data,
+                    name = characterName,
+                    professions = professions,
+                })
+                totalProfessions = totalProfessions + #professions
+            end
+        end
+    end
+    table.sort(characters, function(left, right)
+        return left.charKey < right.charKey
+    end)
+
+    subHeaderLeft:SetText(L["PROFESSIONS_HEADER"])
+    subHeaderRight:SetText(string.format(L["PROFESSIONS_TOTAL_FMT"], totalProfessions))
+
+    local yOffset = 0
+    local headerIndex = 0
+    local rowIndex = 0
+    if #characters == 0 then
+        local row = GetProfessionRowWidget(1)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 2, 0)
+        row.name:SetText(query == "" and L["PROFESSIONS_EMPTY"] or L["PROFESSIONS_NO_MATCHES"])
+        row.skill:SetText("")
+        row:Show()
+        itemContent:SetHeight(26)
+        return
+    end
+
+    for _, character in ipairs(characters) do
+        headerIndex = headerIndex + 1
+        local header = GetHeaderWidget(headerIndex)
+        local color = RAID_CLASS_COLORS[character.data.class] or { r = 0.85, g = 0.85, b = 0.85 }
+        local hex = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
+        header:ClearAllPoints()
+        header:SetPoint("TOPLEFT", 2, -yOffset)
+        header.text:SetText(hex .. character.name .. "|r")
+        header:Show()
+        yOffset = yOffset + 26
+
+        local emptyMessage
+        if not character.data.professions then
+            emptyMessage = L["PROFESSIONS_NOT_SCANNED"]
+        elseif #character.professions == 0 then
+            emptyMessage = L["PROFESSIONS_NONE"]
+        end
+
+        if emptyMessage then
+            rowIndex = rowIndex + 1
+            local row = GetProfessionRowWidget(rowIndex)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 2, -yOffset)
+            row.name:SetText("|cffaaaaaa" .. emptyMessage .. "|r")
+            row.skill:SetText("")
+            row:Show()
+            yOffset = yOffset + 26
+        else
+            for _, profession in ipairs(character.professions) do
+                rowIndex = rowIndex + 1
+                local row = GetProfessionRowWidget(rowIndex)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 2, -yOffset)
+                row.name:SetText(profession.name or L["UNKNOWN"])
+                row.skill:SetText(string.format(
+                    L["PROFESSION_SKILL_FMT"],
+                    profession.skillLevel or 0,
+                    profession.maxSkillLevel or 0
+                ))
+                row:Show()
+                yOffset = yOffset + 26
+            end
+        end
+    end
+
+    itemContent:SetHeight(math.max(1, yOffset))
+end
+
 function ns.UpdateDisplay()
     local rawQuery = strtrim(searchBox:GetText())
     local query = rawQuery:lower()
@@ -733,13 +858,19 @@ function ns.UpdateDisplay()
     end
 
     local isOrganizer = state.viewMode == "ORGANIZER"
+    local isProfessionOverview = state.viewMode == "PROFESSIONS"
     duplicateFilterButton:SetShown(isOrganizer)
     for _, button in ipairs(organizerCategoryButtons) do
         button:SetShown(isOrganizer)
     end
     UpdateOrganizerFilterButtons()
 
-    RenderSidebar(query ~= "" or isOrganizer)
+    RenderSidebar(query ~= "" or isOrganizer or isProfessionOverview)
+
+    if isProfessionOverview then
+        RenderProfessionOverview(query)
+        return
+    end
 
     if isOrganizer then
         local organizerItems = {}
