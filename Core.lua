@@ -420,64 +420,83 @@ end
 
 function ns.ScanCurrentTradeSkillRecipes()
     if type(C_TradeSkillUI) ~= "table" then return false end
-    if type(C_TradeSkillUI.GetTradeSkillLine) ~= "function"
-        or type(C_TradeSkillUI.GetAllRecipeIDs) ~= "function"
+    if type(C_TradeSkillUI.GetAllRecipeIDs) ~= "function"
+        or type(C_TradeSkillUI.GetTradeSkillLineForRecipe) ~= "function"
         or type(C_TradeSkillUI.GetRecipeInfo) ~= "function" then
         return false
     end
 
-    local skillLineID, skillLineName = C_TradeSkillUI.GetTradeSkillLine()
     local recipeIDs = C_TradeSkillUI.GetAllRecipeIDs()
-    if (not skillLineID and not skillLineName) or type(recipeIDs) ~= "table" then
+    if type(recipeIDs) ~= "table" then
         return false
     end
 
-    local recipes = {}
+    local recipesBySkillLine = {}
     for _, recipeID in ipairs(recipeIDs) do
         local recipeInfo = C_TradeSkillUI.GetRecipeInfo(recipeID)
         if type(recipeInfo) == "table"
             and recipeInfo.learned
             and type(recipeInfo.name) == "string"
             and recipeInfo.name ~= "" then
-            table.insert(recipes, {
-                recipeID = recipeID,
-                name = recipeInfo.name,
-            })
+            local skillLineID, skillLineName = C_TradeSkillUI.GetTradeSkillLineForRecipe(recipeID)
+            local skillLineKey = skillLineID or skillLineName
+            if skillLineKey then
+                recipesBySkillLine[skillLineKey] = recipesBySkillLine[skillLineKey] or {
+                    skillLineID = skillLineID,
+                    name = skillLineName,
+                    recipes = {},
+                }
+                table.insert(recipesBySkillLine[skillLineKey].recipes, {
+                    recipeID = recipeID,
+                    name = recipeInfo.name,
+                })
+            end
         end
     end
-
-    table.sort(recipes, function(left, right)
-        return left.name < right.name
-    end)
 
     local charKey = ns.GetCharKey()
     local entry = ns.EnsureCharEntry(charKey)
     entry.professions = type(entry.professions) == "table" and entry.professions or {}
 
-    local profession
-    for _, candidate in ipairs(entry.professions) do
-        if (skillLineID and candidate.skillLineID == skillLineID)
-            or (skillLineName and candidate.name == skillLineName) then
-            profession = candidate
-            break
+    local updated = false
+    for _, recipeGroup in pairs(recipesBySkillLine) do
+        table.sort(recipeGroup.recipes, function(left, right)
+            return left.name < right.name
+        end)
+
+        local profession
+        for _, candidate in ipairs(entry.professions) do
+            if (recipeGroup.skillLineID and candidate.skillLineID == recipeGroup.skillLineID)
+                or (recipeGroup.name and candidate.name == recipeGroup.name) then
+                profession = candidate
+                break
+            end
+        end
+
+        if not profession and recipeGroup.name then
+            profession = {
+                name = recipeGroup.name,
+                skillLineID = recipeGroup.skillLineID,
+                isPrimary = false,
+                skillLevel = 0,
+                maxSkillLevel = 0,
+            }
+            table.insert(entry.professions, profession)
+        end
+
+        if profession then
+            profession.skillLineID = recipeGroup.skillLineID or profession.skillLineID
+            profession.recipes = recipeGroup.recipes
+            updated = true
         end
     end
 
-    if not profession and skillLineName then
-        profession = { name = skillLineName, isPrimary = false, skillLevel = 0, maxSkillLevel = 0 }
-        table.insert(entry.professions, profession)
-    end
-
-    if profession then
-        profession.skillLineID = skillLineID
-        profession.recipes = recipes
+    if updated then
         table.sort(entry.professions, function(left, right)
             return tostring(left.name) < tostring(right.name)
         end)
-        return true
     end
-
-    return false
+    return updated
 end
 
 function ns.RefreshUIIfShown()
