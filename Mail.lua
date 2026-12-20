@@ -240,9 +240,12 @@ local function CreateMailPanel()
     mailPanel:Hide()
 end
 
+local mailboxOpen = false
 local mailboxHideHooked = false
+local openMailFrameHooked = false
 
 local function HideMailPanel()
+    mailboxOpen = false
     if mailPanel then
         mailPanel:Hide()
     end
@@ -255,19 +258,117 @@ local function HookMailboxFrame()
     end
 end
 
-local function ShowMailPanel()
-    if not mailPanel then
-        CreateMailPanel()
-    end
-
-    HookMailboxFrame()
-    mailPanel:ClearAllPoints()
+local function SetDefaultMailPanelPosition()
     if MailFrame then
         mailPanel:SetPoint("LEFT", MailFrame, "RIGHT", 10, 0)
     else
         mailPanel:SetPoint("CENTER")
     end
+end
+
+local function PositionMailPanel()
+    if not mailPanel then return end
+
+    mailPanel:ClearAllPoints()
+    if not mailboxOpen then
+        mailPanel:Hide()
+        return
+    end
+
+    if OpenMailFrame and OpenMailFrame:IsShown() then
+        local popupLeft = OpenMailFrame:GetLeft()
+        local popupRight = OpenMailFrame:GetRight()
+        local popupBottom = OpenMailFrame:GetBottom()
+        local popupTop = OpenMailFrame:GetTop()
+        if not popupLeft or not popupRight or not popupBottom or not popupTop then
+            SetDefaultMailPanelPosition()
+            mailPanel:Show()
+            return
+        end
+
+        local screenWidth = UIParent:GetWidth()
+        local screenHeight = UIParent:GetHeight()
+        local panelWidth = mailPanel:GetWidth()
+        local panelHeight = mailPanel:GetHeight()
+        local margin = 10
+        local popupCenterX = (popupLeft + popupRight) / 2
+        local popupCenterY = (popupBottom + popupTop) / 2
+        local candidates = {
+            {
+                x = popupRight + margin,
+                y = popupCenterY - panelHeight / 2,
+            },
+            {
+                x = popupLeft - panelWidth - margin,
+                y = popupCenterY - panelHeight / 2,
+            },
+            {
+                x = popupCenterX - panelWidth / 2,
+                y = popupTop + margin,
+            },
+            {
+                x = popupCenterX - panelWidth / 2,
+                y = popupBottom - panelHeight - margin,
+            },
+        }
+
+        for _, position in ipairs(candidates) do
+            local fitsOnScreen = position.x >= 0
+                and position.y >= 0
+                and position.x + panelWidth <= screenWidth
+                and position.y + panelHeight <= screenHeight
+            local overlapsPopup = position.x < popupRight
+                and position.x + panelWidth > popupLeft
+                and position.y < popupTop
+                and position.y + panelHeight > popupBottom
+
+            if fitsOnScreen and not overlapsPopup then
+                mailPanel:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", position.x, position.y)
+                mailPanel:Show()
+                return
+            end
+        end
+
+        local bestPosition
+        local smallestOverlap
+        for _, position in ipairs(candidates) do
+            local x = math.max(0, math.min(position.x, math.max(0, screenWidth - panelWidth)))
+            local y = math.max(0, math.min(position.y, math.max(0, screenHeight - panelHeight)))
+            local overlapWidth = math.max(0, math.min(x + panelWidth, popupRight) - math.max(x, popupLeft))
+            local overlapHeight = math.max(0, math.min(y + panelHeight, popupTop) - math.max(y, popupBottom))
+            local overlap = overlapWidth * overlapHeight
+            if not smallestOverlap or overlap < smallestOverlap then
+                bestPosition = { x = x, y = y }
+                smallestOverlap = overlap
+            end
+        end
+
+        mailPanel:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", bestPosition.x, bestPosition.y)
+        mailPanel:Show()
+        return
+    end
+
+    SetDefaultMailPanelPosition()
     mailPanel:Show()
+end
+
+local function HookOpenMailFrame()
+    if OpenMailFrame and not openMailFrameHooked then
+        OpenMailFrame:HookScript("OnShow", PositionMailPanel)
+        OpenMailFrame:HookScript("OnHide", PositionMailPanel)
+        openMailFrameHooked = true
+    end
+end
+
+local function ShowMailPanel()
+    if not mailPanel then
+        CreateMailPanel()
+    end
+
+    mailboxOpen = true
+    HookMailboxFrame()
+    HookOpenMailFrame()
+    PositionMailPanel()
     ns.RefreshMailPanel()
 end
 
