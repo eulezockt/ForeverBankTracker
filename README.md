@@ -22,4 +22,4 @@
 - Filter to items present in multiple inventories, then narrow the results to materials, consumables, or other item categories.
 
 ## Professions
-- The Professions tab shows learned professions, skill levels, and known recipes for saved characters. Profession data is captured when a character logs in and refreshed when skill lines change. Open each learned profession once to capture its known recipes; the account-wide overview and search include recipe names afterward.
+- The Professions tab shows learned professions, skill levels, and expandable known-recipe lists for saved characters. Profession rows with recipes can be expanded or collapsed with `+` / `-`; open each learned profession once to capture its known recipes. Recipe names are included in the account-wide search.

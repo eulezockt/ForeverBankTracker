@@ -512,6 +512,7 @@ for i, s in ipairs(ns.PAPERDOLL_BOTTOM) do CreatePaperdollSlot(s, "BOTTOM", i) e
 local slotPool = {}
 local headerPool = {}
 local professionRowPool = {}
+local professionExpanded = {}
 
 local function GetSlotWidget(idx)
     if not slotPool[idx] then
@@ -556,17 +557,14 @@ local function GetProfessionRowWidget(idx)
         row.skill:SetWidth(90)
         row.skill:SetJustifyH("RIGHT")
 
+        row:EnableMouse(true)
         row:SetScript("OnEnter", function(self)
-            if type(self.recipeNames) ~= "table" or #self.recipeNames == 0 then return end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(L["PROFESSION_RECIPES_TOOLTIP"])
-            for _, recipeName in ipairs(self.recipeNames) do
-                GameTooltip:AddLine(recipeName)
+            if self.expandable then
+                self:SetBackdropColor(0.16, 0.17, 0.22, 0.95)
             end
-            GameTooltip:Show()
         end)
-        row:SetScript("OnLeave", function()
-            GameTooltip_Hide()
+        row:SetScript("OnLeave", function(self)
+            self:SetBackdropColor(0.10, 0.11, 0.15, 0.85)
         end)
 
         professionRowPool[idx] = row
@@ -840,28 +838,63 @@ local function RenderProfessionOverview(query)
             yOffset = yOffset + 26
         else
             for _, profession in ipairs(character.professions) do
-                rowIndex = rowIndex + 1
-                local row = GetProfessionRowWidget(rowIndex)
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 2, -yOffset)
                 local recipeNames = {}
                 for _, recipe in ipairs(profession.recipes or {}) do
                     table.insert(recipeNames, tostring(recipe.name or ""))
                 end
+
+                local expandKey = character.charKey .. "\0" .. tostring(profession.name)
+                local isExpanded = professionExpanded[expandKey] ~= false
+                if query ~= "" then
+                    isExpanded = true
+                end
+
+                rowIndex = rowIndex + 1
+                local row = GetProfessionRowWidget(rowIndex)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 2, -yOffset)
                 row.recipeNames = recipeNames
                 local professionName = profession.name or L["UNKNOWN"]
                 if #recipeNames > 0 then
                     professionName = professionName .. "  |cffbbbbbb(" ..
                         string.format(L["PROFESSION_RECIPES_FMT"], #recipeNames) .. ")|r"
                 end
-                row.name:SetText(professionName)
+                local expandSymbol = #recipeNames > 0
+                    and (isExpanded and "- " or "+ ")
+                    or ""
+                row.name:SetText(expandSymbol .. professionName)
                 row.skill:SetText(string.format(
                     L["PROFESSION_SKILL_FMT"],
                     profession.skillLevel or 0,
                     profession.maxSkillLevel or 0
                 ))
+                row.expandable = #recipeNames > 0
+                row:SetScript("OnMouseDown", function()
+                    if #recipeNames > 0 then
+                        professionExpanded[expandKey] = not isExpanded
+                        ns.UpdateDisplay()
+                    end
+                end)
                 row:Show()
                 yOffset = yOffset + 26
+
+                if isExpanded then
+                    for _, recipeName in ipairs(recipeNames) do
+                        if query == "" or tostring(recipeName):lower():find(query, 1, true) then
+                            rowIndex = rowIndex + 1
+                            local recipeRow = GetProfessionRowWidget(rowIndex)
+                            recipeRow:ClearAllPoints()
+                            recipeRow:SetPoint("TOPLEFT", 18, -yOffset)
+                            recipeRow.name:SetText("|cffbbbbbb- |r" .. recipeName)
+                            recipeRow.skill:SetText("")
+                            recipeRow.recipeNames = {}
+                            recipeRow.expandable = false
+                            recipeRow:SetScript("OnMouseDown", nil)
+                            recipeRow:Show()
+                            yOffset = yOffset + 22
+                        end
+                    end
+                end
             end
         end
     end
