@@ -512,9 +512,11 @@ for i, s in ipairs(ns.PAPERDOLL_BOTTOM) do CreatePaperdollSlot(s, "BOTTOM", i) e
 local slotPool = {}
 local headerPool = {}
 local professionRowPool = {}
+local characterExpanded = {}
 local professionExpanded = {}
 local recipeExpanded = {}
 local reagentExpanded = {}
+local lastRenderedViewMode
 
 local function GetSlotWidget(idx)
     if not slotPool[idx] then
@@ -839,7 +841,6 @@ local function RenderProfessionOverview(query)
     subHeaderRight:SetText(string.format(L["PROFESSIONS_TOTAL_FMT"], totalProfessions))
 
     local yOffset = 0
-    local headerIndex = 0
     local rowIndex = 0
     if #characters == 0 then
         local row = GetProfessionRowWidget(1)
@@ -848,255 +849,270 @@ local function RenderProfessionOverview(query)
         row.skill:SetText("")
         row.skill:SetWidth(90)
         row.recipeNames = {}
+        row.expandable = false
+        row:SetScript("OnMouseDown", nil)
         row:Show()
         itemContent:SetHeight(26)
         return
     end
 
     for _, character in ipairs(characters) do
-        headerIndex = headerIndex + 1
-        local header = GetHeaderWidget(headerIndex)
+        local characterExpandKey = character.charKey
+        local isCharacterExpanded = query ~= "" or characterExpanded[characterExpandKey] == true
         local color = RAID_CLASS_COLORS[character.data.class] or { r = 0.85, g = 0.85, b = 0.85 }
         local hex = string.format("|cff%02x%02x%02x", color.r * 255, color.g * 255, color.b * 255)
-        header:ClearAllPoints()
-        header:SetPoint("TOPLEFT", 2, -yOffset)
-        header.text:SetText(hex .. character.name .. "|r")
-        header:Show()
+        rowIndex = rowIndex + 1
+        local characterRow = GetProfessionRowWidget(rowIndex)
+        PositionProfessionRow(characterRow, 2, yOffset)
+        characterRow.name:SetText((isCharacterExpanded and "- " or "+ ") .. hex .. character.name .. "|r")
+        characterRow.skill:SetText("")
+        characterRow.skill:SetWidth(90)
+        characterRow.recipeNames = {}
+        characterRow.expandable = true
+        characterRow:SetScript("OnMouseDown", function()
+            characterExpanded[characterExpandKey] = not isCharacterExpanded
+            ns.UpdateDisplay()
+        end)
+        characterRow:Show()
         yOffset = yOffset + 26
 
-        local emptyMessage
-        if not character.data.professions then
-            emptyMessage = L["PROFESSIONS_NOT_SCANNED"]
-        elseif #character.professions == 0 then
-            emptyMessage = L["PROFESSIONS_NONE"]
-        end
+        if isCharacterExpanded then
+            local emptyMessage
+            if not character.data.professions then
+                emptyMessage = L["PROFESSIONS_NOT_SCANNED"]
+            elseif #character.professions == 0 then
+                emptyMessage = L["PROFESSIONS_NONE"]
+            end
 
-        if emptyMessage then
-            rowIndex = rowIndex + 1
-            local row = GetProfessionRowWidget(rowIndex)
-            PositionProfessionRow(row, 2, yOffset)
-            row.name:SetText("|cffaaaaaa" .. emptyMessage .. "|r")
-            row.skill:SetText("")
-            row.skill:SetWidth(90)
-            row.recipeNames = {}
-            row:Show()
-            yOffset = yOffset + 26
-        else
-            for _, profession in ipairs(character.professions) do
-                local recipeNames = {}
-                for _, recipe in ipairs(profession.recipes or {}) do
-                    table.insert(recipeNames, tostring(recipe.name or ""))
-                end
-
-                local expandKey = character.charKey .. "\0" .. tostring(profession.name)
-                local isExpanded = professionExpanded[expandKey] ~= false
-                if query ~= "" then
-                    isExpanded = true
-                end
-
+            if emptyMessage then
                 rowIndex = rowIndex + 1
                 local row = GetProfessionRowWidget(rowIndex)
-                PositionProfessionRow(row, 2, yOffset)
-                row.recipeNames = recipeNames
-                local professionName = profession.name or L["UNKNOWN"]
-                if #recipeNames > 0 then
-                    professionName = professionName .. "  |cffbbbbbb(" ..
-                        string.format(L["PROFESSION_RECIPES_FMT"], #recipeNames) .. ")|r"
-                end
-                local expandSymbol = #recipeNames > 0
-                    and (isExpanded and "- " or "+ ")
-                    or ""
-                row.name:SetText(expandSymbol .. professionName)
-                row.skill:SetText(string.format(
-                    L["PROFESSION_SKILL_FMT"],
-                    profession.skillLevel or 0,
-                    profession.maxSkillLevel or 0
-                ))
-                row.skill:SetWidth(math.max(90, row.skill:GetStringWidth() + 2))
-                row.expandable = #recipeNames > 0
-                row:SetScript("OnMouseDown", function()
-                    if #recipeNames > 0 then
-                        professionExpanded[expandKey] = not isExpanded
-                        ns.UpdateDisplay()
-                    end
-                end)
+                PositionProfessionRow(row, 18, yOffset)
+                row.name:SetText("|cffaaaaaa" .. emptyMessage .. "|r")
+                row.skill:SetText("")
+                row.skill:SetWidth(90)
+                row.recipeNames = {}
+                row.expandable = false
+                row:SetScript("OnMouseDown", nil)
                 row:Show()
                 yOffset = yOffset + 26
-
-                if isExpanded then
+            else
+                for _, profession in ipairs(character.professions) do
+                    local recipeNames = {}
                     for _, recipe in ipairs(profession.recipes or {}) do
-                        local recipeName = tostring(recipe.name or L["UNKNOWN"])
-                        if query == "" or tostring(recipeName):lower():find(query, 1, true) then
-                            local reagentData = type(recipe.reagents) == "table" and recipe.reagents or nil
-                            local reagentSlots = reagentData
-                                and type(reagentData.slots) == "table"
-                                and reagentData.slots or {}
-                            local hasUntrackedRequiredCosts =
-                                reagentData and reagentData.hasUntrackedRequiredCosts == true
-                            local displayedSlots = {}
-                            local maxCraftsFromStock
+                        table.insert(recipeNames, tostring(recipe.name or ""))
+                    end
 
-                            for _, reagentSlot in ipairs(reagentSlots) do
-                                local required = tonumber(reagentSlot.quantityRequired) or 0
-                                local available = 0
-                                local reagentNames = {}
-                                local characterStock = {}
-                                for _, option in ipairs(reagentSlot.options or {}) do
-                                    local itemID = tonumber(option.itemID)
-                                    if itemID then
-                                        available = available + (savedItemCounts[itemID] or 0)
-                                        table.insert(reagentNames,
-                                            C_Item.GetItemNameByID(itemID)
-                                                or option.name
-                                                or string.format(L["UNKNOWN_ITEM_FMT"], itemID))
-                                        for charKey, stock in pairs(
-                                            savedItemCountsByCharacter[itemID] or {}
-                                        ) do
-                                            characterStock[charKey] = characterStock[charKey] or {
-                                                bank = 0,
-                                                bags = 0,
-                                            }
-                                            characterStock[charKey].bank =
-                                                characterStock[charKey].bank + stock.bank
-                                            characterStock[charKey].bags =
-                                                characterStock[charKey].bags + stock.bags
+                    local expandKey = character.charKey .. "\0" .. tostring(profession.name)
+                    local isExpanded = professionExpanded[expandKey] ~= false
+                    if query ~= "" then
+                        isExpanded = true
+                    end
+
+                    rowIndex = rowIndex + 1
+                    local row = GetProfessionRowWidget(rowIndex)
+                    PositionProfessionRow(row, 18, yOffset)
+                    row.recipeNames = recipeNames
+                    local professionName = profession.name or L["UNKNOWN"]
+                    if #recipeNames > 0 then
+                        professionName = professionName .. "  |cffbbbbbb(" ..
+                            string.format(L["PROFESSION_RECIPES_FMT"], #recipeNames) .. ")|r"
+                    end
+                    local expandSymbol = #recipeNames > 0
+                        and (isExpanded and "- " or "+ ")
+                        or ""
+                    row.name:SetText(expandSymbol .. professionName)
+                    row.skill:SetText(string.format(
+                        L["PROFESSION_SKILL_FMT"],
+                        profession.skillLevel or 0,
+                        profession.maxSkillLevel or 0
+                    ))
+                    row.skill:SetWidth(math.max(90, row.skill:GetStringWidth() + 2))
+                    row.expandable = #recipeNames > 0
+                    row:SetScript("OnMouseDown", function()
+                        if #recipeNames > 0 then
+                            professionExpanded[expandKey] = not isExpanded
+                            ns.UpdateDisplay()
+                        end
+                    end)
+                    row:Show()
+                    yOffset = yOffset + 26
+
+                    if isExpanded then
+                        for _, recipe in ipairs(profession.recipes or {}) do
+                            local recipeName = tostring(recipe.name or L["UNKNOWN"])
+                            if query == "" or tostring(recipeName):lower():find(query, 1, true) then
+                                local reagentData = type(recipe.reagents) == "table" and recipe.reagents or nil
+                                local reagentSlots = reagentData
+                                    and type(reagentData.slots) == "table"
+                                    and reagentData.slots or {}
+                                local hasUntrackedRequiredCosts =
+                                    reagentData and reagentData.hasUntrackedRequiredCosts == true
+                                local displayedSlots = {}
+                                local maxCraftsFromStock
+
+                                for _, reagentSlot in ipairs(reagentSlots) do
+                                    local required = tonumber(reagentSlot.quantityRequired) or 0
+                                    local available = 0
+                                    local reagentNames = {}
+                                    local characterStock = {}
+                                    for _, option in ipairs(reagentSlot.options or {}) do
+                                        local itemID = tonumber(option.itemID)
+                                        if itemID then
+                                            available = available + (savedItemCounts[itemID] or 0)
+                                            table.insert(reagentNames,
+                                                C_Item.GetItemNameByID(itemID)
+                                                    or option.name
+                                                    or string.format(L["UNKNOWN_ITEM_FMT"], itemID))
+                                            for charKey, stock in pairs(
+                                                savedItemCountsByCharacter[itemID] or {}
+                                            ) do
+                                                characterStock[charKey] = characterStock[charKey] or {
+                                                    bank = 0,
+                                                    bags = 0,
+                                                }
+                                                characterStock[charKey].bank =
+                                                    characterStock[charKey].bank + stock.bank
+                                                characterStock[charKey].bags =
+                                                    characterStock[charKey].bags + stock.bags
+                                            end
                                         end
+                                    end
+
+                                    if required > 0 and #reagentNames > 0 then
+                                        local charactersWithStock = {}
+                                        for charKey, stock in pairs(characterStock) do
+                                            if stock.bank + stock.bags > 0 then
+                                                table.insert(charactersWithStock, {
+                                                    charKey = charKey,
+                                                    name = ns.GetCharacterName(charKey),
+                                                    bank = stock.bank,
+                                                    bags = stock.bags,
+                                                })
+                                            end
+                                        end
+                                        table.sort(charactersWithStock, function(left, right)
+                                            return left.name < right.name
+                                        end)
+
+                                        table.insert(displayedSlots, {
+                                            names = table.concat(reagentNames, L["RECIPE_OPTION_OR"]),
+                                            available = available,
+                                            required = required,
+                                            characters = charactersWithStock,
+                                        })
+                                        local craftsForSlot = math.floor(available / required)
+                                        maxCraftsFromStock = maxCraftsFromStock
+                                            and math.min(maxCraftsFromStock, craftsForSlot)
+                                            or craftsForSlot
                                     end
                                 end
 
-                                if required > 0 and #reagentNames > 0 then
-                                    local charactersWithStock = {}
-                                    for charKey, stock in pairs(characterStock) do
-                                        if stock.bank + stock.bags > 0 then
-                                            table.insert(charactersWithStock, {
-                                                charKey = charKey,
-                                                name = ns.GetCharacterName(charKey),
-                                                bank = stock.bank,
-                                                bags = stock.bags,
-                                            })
-                                        end
-                                    end
-                                    table.sort(charactersWithStock, function(left, right)
-                                        return left.name < right.name
-                                    end)
-
-                                    table.insert(displayedSlots, {
-                                        names = table.concat(reagentNames, L["RECIPE_OPTION_OR"]),
-                                        available = available,
-                                        required = required,
-                                        characters = charactersWithStock,
-                                    })
-                                    local craftsForSlot = math.floor(available / required)
-                                    maxCraftsFromStock = maxCraftsFromStock
-                                        and math.min(maxCraftsFromStock, craftsForSlot)
-                                        or craftsForSlot
-                                end
-                            end
-
-                            local recipeExpandKey = expandKey .. "\0" .. tostring(recipe.recipeID or recipeName)
-                            local isRecipeExpanded = recipeExpanded[recipeExpandKey] == true
-                            local canExpandRecipe = #displayedSlots > 0 or hasUntrackedRequiredCosts
-                            local recipeRowLabel = recipeName
-                            if canExpandRecipe then
-                                recipeRowLabel = (isRecipeExpanded and "- " or "+ ") .. recipeRowLabel
-                            end
-
-                            rowIndex = rowIndex + 1
-                            local recipeRow = GetProfessionRowWidget(rowIndex)
-                            PositionProfessionRow(recipeRow, 18, yOffset)
-                            recipeRow.name:SetText(recipeRowLabel)
-                            if maxCraftsFromStock then
-                                recipeRow.skill:SetText(string.format(
-                                    L["RECIPE_CRAFTS_FROM_STOCK_FMT"],
-                                    maxCraftsFromStock
-                                ))
-                                recipeRow.skill:SetWidth(math.max(90, recipeRow.skill:GetStringWidth() + 2))
-                            elseif not reagentData then
-                                recipeRow.skill:SetText(L["RECIPE_REAGENTS_NOT_SCANNED"])
-                                recipeRow.skill:SetWidth(math.max(90, recipeRow.skill:GetStringWidth() + 2))
-                            else
-                                recipeRow.skill:SetText("")
-                                recipeRow.skill:SetWidth(90)
-                            end
-                            recipeRow.recipeNames = {}
-                            recipeRow.expandable = canExpandRecipe
-                            recipeRow:SetScript("OnMouseDown", function()
+                                local recipeExpandKey = expandKey .. "\0" .. tostring(recipe.recipeID or recipeName)
+                                local isRecipeExpanded = recipeExpanded[recipeExpandKey] == true
+                                local canExpandRecipe = #displayedSlots > 0 or hasUntrackedRequiredCosts
+                                local recipeRowLabel = recipeName
                                 if canExpandRecipe then
-                                    recipeExpanded[recipeExpandKey] = not isRecipeExpanded
-                                    ns.UpdateDisplay()
+                                    recipeRowLabel = (isRecipeExpanded and "- " or "+ ") .. recipeRowLabel
                                 end
-                            end)
-                            recipeRow:Show()
-                            yOffset = yOffset + 22
 
-                            if isRecipeExpanded then
-                                for slotIndex, reagentSlot in ipairs(displayedSlots) do
-                                    local reagentExpandKey =
-                                        recipeExpandKey .. "\0" .. tostring(slotIndex)
-                                    local isReagentExpanded = reagentExpanded[reagentExpandKey] == true
-                                    local canExpandReagent = #reagentSlot.characters > 0
-
-                                    rowIndex = rowIndex + 1
-                                    local reagentRow = GetProfessionRowWidget(rowIndex)
-                                    PositionProfessionRow(reagentRow, 34, yOffset)
-                                    local reagentLabel = reagentSlot.names
-                                    if canExpandReagent then
-                                        reagentLabel = (isReagentExpanded and "- " or "+ ") .. reagentLabel
-                                    end
-                                    reagentRow.name:SetText(reagentLabel)
-                                    reagentRow.skill:SetText(string.format(
-                                        L["RECIPE_STOCK_FMT"],
-                                        reagentSlot.available,
-                                        reagentSlot.required
+                                rowIndex = rowIndex + 1
+                                local recipeRow = GetProfessionRowWidget(rowIndex)
+                                PositionProfessionRow(recipeRow, 34, yOffset)
+                                recipeRow.name:SetText(recipeRowLabel)
+                                if maxCraftsFromStock then
+                                    recipeRow.skill:SetText(string.format(
+                                        L["RECIPE_CRAFTS_FROM_STOCK_FMT"],
+                                        maxCraftsFromStock
                                     ))
-                                    reagentRow.skill:SetWidth(math.max(90, reagentRow.skill:GetStringWidth() + 2))
-                                    reagentRow.recipeNames = {}
-                                    reagentRow.expandable = canExpandReagent
-                                    reagentRow:SetScript("OnMouseDown", function()
-                                        if canExpandReagent then
-                                            reagentExpanded[reagentExpandKey] = not isReagentExpanded
-                                            ns.UpdateDisplay()
-                                        end
-                                    end)
-                                    reagentRow:Show()
-                                    yOffset = yOffset + 22
+                                    recipeRow.skill:SetWidth(math.max(90, recipeRow.skill:GetStringWidth() + 2))
+                                elseif not reagentData then
+                                    recipeRow.skill:SetText(L["RECIPE_REAGENTS_NOT_SCANNED"])
+                                    recipeRow.skill:SetWidth(math.max(90, recipeRow.skill:GetStringWidth() + 2))
+                                else
+                                    recipeRow.skill:SetText("")
+                                    recipeRow.skill:SetWidth(90)
+                                end
+                                recipeRow.recipeNames = {}
+                                recipeRow.expandable = canExpandRecipe
+                                recipeRow:SetScript("OnMouseDown", function()
+                                    if canExpandRecipe then
+                                        recipeExpanded[recipeExpandKey] = not isRecipeExpanded
+                                        ns.UpdateDisplay()
+                                    end
+                                end)
+                                recipeRow:Show()
+                                yOffset = yOffset + 22
 
-                                    if isReagentExpanded then
-                                        for _, characterStock in ipairs(reagentSlot.characters) do
-                                            rowIndex = rowIndex + 1
-                                            local characterRow = GetProfessionRowWidget(rowIndex)
-                                            PositionProfessionRow(characterRow, 50, yOffset)
-                                            characterRow.name:SetText(characterStock.name)
-                                            characterRow.skill:SetText(string.format(
-                                                L["RECIPE_CHARACTER_STOCK_FMT"],
-                                                characterStock.bags,
-                                                characterStock.bank
-                                            ))
-                                            characterRow.skill:SetWidth(math.max(
-                                                90,
-                                                characterRow.skill:GetStringWidth() + 2
-                                            ))
-                                            characterRow.recipeNames = {}
-                                            characterRow.expandable = false
-                                            characterRow:SetScript("OnMouseDown", nil)
-                                            characterRow:Show()
-                                            yOffset = yOffset + 22
+                                if isRecipeExpanded then
+                                    for slotIndex, reagentSlot in ipairs(displayedSlots) do
+                                        local reagentExpandKey =
+                                            recipeExpandKey .. "\0" .. tostring(slotIndex)
+                                        local isReagentExpanded = reagentExpanded[reagentExpandKey] == true
+                                        local canExpandReagent = #reagentSlot.characters > 0
+
+                                        rowIndex = rowIndex + 1
+                                        local reagentRow = GetProfessionRowWidget(rowIndex)
+                                        PositionProfessionRow(reagentRow, 50, yOffset)
+                                        local reagentLabel = reagentSlot.names
+                                        if canExpandReagent then
+                                            reagentLabel = (isReagentExpanded and "- " or "+ ") .. reagentLabel
+                                        end
+                                        reagentRow.name:SetText(reagentLabel)
+                                        reagentRow.skill:SetText(string.format(
+                                            L["RECIPE_STOCK_FMT"],
+                                            reagentSlot.available,
+                                            reagentSlot.required
+                                        ))
+                                        reagentRow.skill:SetWidth(math.max(90, reagentRow.skill:GetStringWidth() + 2))
+                                        reagentRow.recipeNames = {}
+                                        reagentRow.expandable = canExpandReagent
+                                        reagentRow:SetScript("OnMouseDown", function()
+                                            if canExpandReagent then
+                                                reagentExpanded[reagentExpandKey] = not isReagentExpanded
+                                                ns.UpdateDisplay()
+                                            end
+                                        end)
+                                        reagentRow:Show()
+                                        yOffset = yOffset + 22
+
+                                        if isReagentExpanded then
+                                            for _, characterStock in ipairs(reagentSlot.characters) do
+                                                rowIndex = rowIndex + 1
+                                                local characterRow = GetProfessionRowWidget(rowIndex)
+                                                PositionProfessionRow(characterRow, 66, yOffset)
+                                                characterRow.name:SetText(characterStock.name)
+                                                characterRow.skill:SetText(string.format(
+                                                    L["RECIPE_CHARACTER_STOCK_FMT"],
+                                                    characterStock.bags,
+                                                    characterStock.bank
+                                                ))
+                                                characterRow.skill:SetWidth(math.max(
+                                                    90,
+                                                    characterRow.skill:GetStringWidth() + 2
+                                                ))
+                                                characterRow.recipeNames = {}
+                                                characterRow.expandable = false
+                                                characterRow:SetScript("OnMouseDown", nil)
+                                                characterRow:Show()
+                                                yOffset = yOffset + 22
+                                            end
                                         end
                                     end
-                                end
 
-                                if hasUntrackedRequiredCosts then
-                                    rowIndex = rowIndex + 1
-                                    local noteRow = GetProfessionRowWidget(rowIndex)
-                                    PositionProfessionRow(noteRow, 34, yOffset)
-                                    noteRow.name:SetText("|cffaaaaaa" .. L["RECIPE_OTHER_COSTS_NOT_COUNTED"] .. "|r")
-                                    noteRow.skill:SetText("")
-                                    noteRow.skill:SetWidth(90)
-                                    noteRow.recipeNames = {}
-                                    noteRow.expandable = false
-                                    noteRow:SetScript("OnMouseDown", nil)
-                                    noteRow:Show()
-                                    yOffset = yOffset + 22
+                                    if hasUntrackedRequiredCosts then
+                                        rowIndex = rowIndex + 1
+                                        local noteRow = GetProfessionRowWidget(rowIndex)
+                                        PositionProfessionRow(noteRow, 50, yOffset)
+                                        noteRow.name:SetText("|cffaaaaaa" .. L["RECIPE_OTHER_COSTS_NOT_COUNTED"] .. "|r")
+                                        noteRow.skill:SetText("")
+                                        noteRow.skill:SetWidth(90)
+                                        noteRow.recipeNames = {}
+                                        noteRow.expandable = false
+                                        noteRow:SetScript("OnMouseDown", nil)
+                                        noteRow:Show()
+                                        yOffset = yOffset + 22
+                                    end
                                 end
                             end
                         end
@@ -1117,6 +1133,10 @@ function ns.UpdateDisplay()
     if state.viewMode == "MAIL" then
         state.viewMode = "BANK"
     end
+    if state.viewMode == "PROFESSIONS" and lastRenderedViewMode ~= "PROFESSIONS" then
+        characterExpanded = {}
+    end
+    lastRenderedViewMode = state.viewMode
 
     for _, tab in ipairs(tabButtons) do
         if tab.modeKey == state.viewMode then
