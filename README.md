@@ -1,25 +1,33 @@
 # ForeverBankTracker (v2.7.0)
 **Author:** EuleZockt
 
-## Mail routing
-- Right-click an item in the Organizer or another item view and choose a saved character to create an account-wide routing rule for that item ID.
-- When the mailbox is open, a themed routing panel appears beside it. **Prepare rule mail** attaches matching items from your current character's bags for the first recipient with available items.
-- The addon prepares at most 12 stacks per message. Review the recipient and attachments, then use the game's Send button. Click Prepare again after sending to prepare remaining items or the next recipient.
-- **Add class/profession roleplay text** is enabled by default. It adds a localized subject and a message flavored by the sender's and recipient's classes, with references to their highest-priority learned professions when available; uncheck it for neutral mail. The draft remains editable, and the game's Send button is still required.
-- Bank/equipped items are not mailed. Items that the game refuses to attach are reported; the addon never sends a message automatically.
-- Existing realm-qualified character records and routing targets are upgraded when that character next logs in.
+ForeverBankTracker gives you an account-wide view of saved items, gold, and professions across your World of Warcraft characters. Search your saved data, compare inventories, and prepare item mail for other characters.
 
-## New in v2.6.0
-- **Account-wide mail rules:** Assign a recipient to items from the Organizer with a right-click.
-- **Mailbox preparation:** Prepare up to 12 matching bag stacks for one recipient at a time; the game's Send button remains the final confirmation.
+## Features
 
-## New in v2.4.0
-- **UI Header Metadata:** Displays the addon version (`v2.4.0`) and creator (`by EuleZockt` / `von EuleZockt`) directly in the main window title bar and minimap tooltip.
-- **Custom Minimap & Title Icon:** Added `Textures\MinimapIcon.tga` derived from the addon logo for the minimap button and title bar, with automatic fallback to a standard WoW icon if custom textures fail to load.
+### Character inventory
+- View each saved character's bank, bags, and equipment, or switch to the combined **All** view.
+- Search saved items and professions across characters.
+- See the account's total saved gold.
 
-## Organizer
-- The Organizer tab groups matching items account-wide and shows where they are stored across character bags and banks.
-- Filter to items present in multiple inventories, then narrow the results to materials, consumables, or other item categories.
+### Organizer
+- See where saved items are stored across character bags and banks.
+- Filter to items found in multiple inventories, or narrow results to materials, consumables, and other categories.
 
-## Professions
-- The Professions tab shows saved characters as collapsed roots, with learned professions, skill levels, expandable known-recipe lists, and required ingredient stock nested beneath them. Expand a character to view its professions. Expand a recipe to compare required ingredients with saved bag and bank scans from all characters and see the estimated crafts supported by that stock. Expand an ingredient to see its quantities in each character's bags and bank. Open each learned profession after installing an update to capture its recipes and ingredients. Counts reflect the last scan for each character; currency and other non-item costs are excluded.
+### Professions
+- Browse characters as collapsed roots, then expand a character to see learned professions and skill levels.
+- Expand known recipes to compare required ingredients with saved bag and bank stock across characters, estimate supported crafts, and inspect ingredient quantities by character.
+- Log in to each character and open each learned profession to capture its recipes and ingredients. Ingredient counts and craft estimates use saved scans and exclude currency and other non-item costs.
+
+### Mail routing
+- Right-click an item in an inventory view or the Organizer and choose a saved character to set that item's mail recipient.
+- With the mailbox open, use **Prepare rule mail** to attach matching items from the current character's bags for the first recipient with available items. Each message can contain up to 12 stacks; prepare again after sending to continue.
+- Review the recipient and attachments, then use the game's **Send** button. The addon never sends mail automatically. Bank and equipped items are not mailed, and items the game refuses to attach are reported.
+- Optional class- and profession-flavored message text is enabled by default and can be unchecked; the prepared draft remains editable.
+
+## Getting started
+- Install the addon and log in to each character you want to track. Open that character's bank to scan its contents.
+- Open each learned profession to capture its recipes and ingredients.
+- Open ForeverBankTracker with its minimap button or the `/fbank` (`/bankcheck`) slash command.
+
+Saved inventory and profession data reflect the latest scans for each character.

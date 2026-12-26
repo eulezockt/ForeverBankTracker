@@ -28,6 +28,7 @@ Invoking `/release-addon` is an explicit request to prepare and publish a new re
 3. Draft concise, user-facing notes from the actual changes. Use sections such as `Added`, `Changed`, `Fixed`, and `Known issues` only as needed. Do not copy the commit list or claim behavior that the code does not provide.
 4. Replace the contents of `release-notes.md` with the notes for this release. Its version heading must be exactly `## [VERSION]`; `.pkgmeta` uses this file as the manual CurseForge changelog.
 5. Update `## Version: VERSION` in `ForeverBankTracker.toc` and the README heading to `# ForeverBankTracker (vVERSION)`. Keep all three version strings identical.
+6. Keep the README body current and suitable to copy in full into the CurseForge project Overview. Describe supported behavior in evergreen feature sections rather than adding historical "New in" sections.
 
 ## Validate and publish
 
@@ -36,4 +37,5 @@ Invoking `/release-addon` is an explicit request to prepare and publish a new re
 3. Commit the release preparation with a Conventional Commit subject such as `chore(release): prepare vVERSION release`, including the required Copilot co-author trailer. Do not stage unrelated changes.
 4. Ensure the release commit is on the default branch. Create an annotated tag with `git tag -a vVERSION -m "Release vVERSION"`.
 5. Push the release commit to the default branch first, then push the tag. The tag push starts the CurseForge workflow; do not claim the upload succeeded until the workflow result confirms it.
-6. Report the version, commit, tag, release notes, validation performed, and CurseForge workflow result. If the push or workflow fails, report the error and do not silently retry or create another tag.
+6. After the workflow confirms the upload, remind the user to manually copy the complete README into the CurseForge project Overview. The workflow does not update the Overview; report it as pending unless the user confirms the manual update.
+7. Report the version, commit, tag, release notes, validation performed, CurseForge workflow result, and Overview sync status. If the push or workflow fails, report the error and do not silently retry or create another tag.
