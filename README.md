@@ -31,3 +31,6 @@ ForeverBankTracker gives you an account-wide view of saved items, gold, and prof
 - Open ForeverBankTracker with its minimap button or the `/fbank` (`/bankcheck`) slash command.
 
 Saved inventory and profession data reflect the latest scans for each character.
+
+## Feedback and issues
+Found a bug or have a feature request? [Open an issue on GitHub](https://github.com/eulezockt/ForeverBankTracker/issues).
