@@ -2,7 +2,7 @@
 ## Title: ForeverBankTracker
 ## Notes: Visual account-wide tracker for bank, bags, equipment, gold, and item tooltips (EN/DE).
 ## Author: EuleZockt
-## Version: 2.7.0
+## Version: 2.7.1
 ## SavedVariables: ForeverBankDB, ForeverBankMailRules, ForeverBankMailRPEnabled
 
 Locales.lua

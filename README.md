@@ -1,4 +1,4 @@
-# ForeverBankTracker (v2.7.0)
+# ForeverBankTracker (v2.7.1)
 **Author:** EuleZockt
 
 ForeverBankTracker gives you an account-wide view of saved items, gold, and professions across your World of Warcraft characters. Search your saved data, compare inventories, and prepare item mail for other characters.
